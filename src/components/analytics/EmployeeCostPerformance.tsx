@@ -50,6 +50,8 @@ interface EmployeeCostPerformanceProps {
   setSelectedEmployeeIdForAnalytics: (id: string | null) => void;
   allEmployees: Profile[];
   isLoadingAllEmployees: boolean;
+  selectedMonth: Date; // NEW: Accept selectedMonth as prop
+  setSelectedMonth: (date: Date) => void; // NEW: Accept setSelectedMonth as prop
 }
 
 const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
@@ -58,9 +60,11 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
   setSelectedEmployeeIdForAnalytics,
   allEmployees,
   isLoadingAllEmployees,
+  selectedMonth, // Use prop
+  setSelectedMonth, // Use prop
 }) => {
   const { supabase, effectiveProfile, effectiveCompanyId } = useSupabase();
-  const [selectedMonth, setSelectedMonth] = useState<Date>(new Date());
+  // Removed internal selectedMonth state
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [isMostExpensiveChartFullScreenOpen, setIsMostExpensiveChartFullScreenOpen] = useState(false);
   const [isHoursWorkedChartFullScreenOpen, setIsHoursWorkedChartFullScreenOpen] = useState(false); // NEW state for hours worked full screen

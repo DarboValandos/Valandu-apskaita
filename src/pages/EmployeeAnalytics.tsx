@@ -8,6 +8,7 @@ import { Company, Profile } from '@/types/supabase';
 import { showError } from '@/utils/toast';
 import { Input } from '@/components/ui/input';
 import { useQuery } from '@tanstack/react-query'; // Import useQuery
+import { format } from 'date-fns'; // Import format
 
 const EmployeeAnalytics: React.FC = () => {
   const { profile, loading, supabase } = useSupabase();
@@ -16,6 +17,12 @@ const EmployeeAnalytics: React.FC = () => {
   const [selectedCompanyIdForAnalytics, setSelectedCompanyIdForAnalytics] = useState<string | null>(null);
   const [selectedEmployeeIdForAnalytics, setSelectedEmployeeIdForAnalytics] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<Date>(new Date()); // NEW: State for selected month
+
+  useEffect(() => {
+    console.log('EmployeeAnalytics: Selected Month:', format(selectedMonth, 'yyyy-MM-dd')); // DEBUG LOG
+  }, [selectedMonth]);
+
 
   const fetchCompanies = async () => {
     setLoadingCompanies(true);
@@ -48,7 +55,7 @@ const EmployeeAnalytics: React.FC = () => {
       if (!profile) return [];
       let query = supabase
         .from('profiles')
-        .select('id, first_name, last_name, email, role, company_id, job_title, start_date, annual_leave_days, remaining_leave_days, individual_weekly_hours_norm, avatar_url, phone_number, created_at, manager_approval_status, approved_by_manager')
+        .select('id, first_name, last_name, email, role, company_id, job_title, start_date, annual_leave_days, remaining_leave_days, individual_weekly_hours_norm, avatar_url, phone_number, created_at, manager_approval_status, approved_by_manager, termination_date')
         .eq('role', 'employee') // ONLY fetch employees
         .order('last_name', { ascending: true });
 
@@ -157,6 +164,8 @@ const EmployeeAnalytics: React.FC = () => {
         setSelectedEmployeeIdForAnalytics={setSelectedEmployeeIdForAnalytics}
         allEmployees={filteredEmployees}
         isLoadingAllEmployees={isLoadingAllEmployees}
+        selectedMonth={selectedMonth} // Pass selectedMonth
+        setSelectedMonth={setSelectedMonth} // Pass setSelectedMonth
       />
     </div>
   );

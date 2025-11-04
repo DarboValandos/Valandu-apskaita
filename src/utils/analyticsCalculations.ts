@@ -1,5 +1,5 @@
 import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format } from 'date-fns'; // Added 'format'
+import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format } from 'date-fns';
 import { isPublicHoliday } from '@/lib/utils';
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti
@@ -77,6 +77,8 @@ export const calculateEmployeeAnalytics = (
 
   console.log('calculateEmployeeAnalytics: Starting calculation for month:', format(selectedMonth, 'yyyy-MM')); // DEBUG LOG
   console.log('calculateEmployeeAnalytics: Total employees passed:', employees.length); // DEBUG LOG
+  console.log('calculateEmployeeAnalytics: Total work entries passed:', allWorkEntries.length); // DEBUG LOG
+  console.log('calculateEmployeeAnalytics: Selected Project ID:', selectedProjectId); // DEBUG LOG
 
   employees.forEach(employee => {
     console.log(`calculateEmployeeAnalytics: Processing employee: ${employee.first_name} ${employee.last_name} (ID: ${employee.id})`); // DEBUG LOG
@@ -88,14 +90,6 @@ export const calculateEmployeeAnalytics = (
     );
 
     console.log(`  Found ${employeeAllMonthlyEntries.length} entries for this employee in the selected month.`); // DEBUG LOG
-
-    // If no entries for the employee in the month, skip them for now.
-    // They will only appear if they have billable hours, leave, or absence.
-    // This ensures we only show employees relevant to the selected month/project.
-    if (employeeAllMonthlyEntries.length === 0 && !selectedProjectId) {
-      console.log('  Skipping employee: No entries and no specific project selected.'); // DEBUG LOG
-      return;
-    }
 
     // --- Apskaičiuojame darbuotojo bendras mėnesio valandas ir išlaidas (visuose projektuose) ---
     let actualWorkedHoursOnlyForMonth = 0; // Tik 'hours' įrašai
@@ -225,36 +219,33 @@ export const calculateEmployeeAnalytics = (
       });
     }
 
-    // Įtraukiame darbuotoją į analitikos duomenis, jei yra apmokamų valandų, atostogų dienų ar ligos dienų filtruotoje srityje
-    if (summaryTotalBillableHours > 0 || summaryLeaveDays > 0 || summaryAbsenceDays > 0) {
-      const costPerHour = summaryTotalBillableHours > 0 ? summaryTotalCost / summaryTotalBillableHours : 0;
+    // Visada įtraukiame darbuotoją į analitikos duomenis, net jei nėra veiklos.
+    // Valandos ir kaštai bus 0, jei nebuvo atitinkamų įrašų.
+    const costPerHour = summaryTotalBillableHours > 0 ? summaryTotalCost / summaryTotalBillableHours : 0;
 
-      analyticsData.push({
-        employee,
-        actualWorkedHours: summaryActualWorkedHours,
-        totalBillableHours: summaryTotalBillableHours,
-        normalHours: summaryNormalHours,
-        overtimeHours: summaryOvertimeHours,
-        leaveDays: summaryLeaveDays,
-        leaveHours: summaryLeaveHours,
-        absenceDays: summaryAbsenceDays,
-        totalCost: summaryTotalCost,
-        costPerHour,
-        hasUnspecifiedRate: summaryHasUnspecifiedRate,
-        projectsWorkedOn: Array.from(projectsWorkedOnMap.values()),
-      });
-      console.log(`  Employee ${employee.first_name} ${employee.last_name} ADDED to analyticsData. Summary:`, {
-        actualWorkedHours: summaryActualWorkedHours,
-        totalBillableHours: summaryTotalBillableHours,
-        normalHours: summaryNormalHours,
-        overtimeHours: summaryOvertimeHours,
-        leaveDays: summaryLeaveDays,
-        absenceDays: summaryAbsenceDays,
-        totalCost: summaryTotalCost,
-      }); // DEBUG LOG
-    } else {
-      console.log(`  Employee ${employee.first_name} ${employee.last_name} NOT ADDED to analyticsData (no billable hours, leave, or absence).`); // DEBUG LOG
-    }
+    analyticsData.push({
+      employee,
+      actualWorkedHours: summaryActualWorkedHours,
+      totalBillableHours: summaryTotalBillableHours,
+      normalHours: summaryNormalHours,
+      overtimeHours: summaryOvertimeHours,
+      leaveDays: summaryLeaveDays,
+      leaveHours: summaryLeaveHours,
+      absenceDays: summaryAbsenceDays,
+      totalCost: summaryTotalCost,
+      costPerHour,
+      hasUnspecifiedRate: summaryHasUnspecifiedRate,
+      projectsWorkedOn: Array.from(projectsWorkedOnMap.values()),
+    });
+    console.log(`  Employee ${employee.first_name} ${employee.last_name} ADDED to analyticsData. Summary:`, {
+      actualWorkedHours: summaryActualWorkedHours,
+      totalBillableHours: summaryTotalBillableHours,
+      normalHours: summaryNormalHours,
+      overtimeHours: summaryOvertimeHours,
+      leaveDays: summaryLeaveDays,
+      absenceDays: summaryAbsenceDays,
+      totalCost: summaryTotalCost,
+    }); // DEBUG LOG
   });
 
   console.log('calculateEmployeeAnalytics: Finished calculation. Final analyticsData count:', analyticsData.length); // DEBUG LOG

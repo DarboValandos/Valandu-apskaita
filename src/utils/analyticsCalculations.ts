@@ -1,5 +1,5 @@
 import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format } from 'date-fns';
+import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format, isAfter } from 'date-fns'; // Added isAfter
 import { isPublicHoliday } from '@/lib/utils';
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti
@@ -82,6 +82,16 @@ export const calculateEmployeeAnalytics = (
 
   employees.forEach(employee => {
     console.log(`calculateEmployeeAnalytics: Processing employee: ${employee.first_name} ${employee.last_name} (ID: ${employee.id})`); // DEBUG LOG
+
+    // NEW: Filter out employees if selectedMonth is after their termination_date
+    if (employee.termination_date) {
+      const terminationDate = parseISO(employee.termination_date);
+      // If the start of the selected month is AFTER the termination date, skip this employee
+      if (isAfter(monthStart, terminationDate)) {
+        console.log(`  Skipping employee ${employee.first_name} ${employee.last_name}: Selected month (${format(monthStart, 'yyyy-MM-dd')}) is after termination date (${format(terminationDate, 'yyyy-MM-dd')}).`);
+        return;
+      }
+    }
 
     const employeeAllMonthlyEntries = allWorkEntries.filter(entry =>
       entry.user_id === employee.id &&

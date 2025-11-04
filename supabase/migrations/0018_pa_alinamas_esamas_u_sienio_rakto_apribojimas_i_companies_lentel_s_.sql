@@ -1,0 +1,1 @@
+ALTER TABLE public.companies DROP CONSTRAINT fk_added_by_profile;

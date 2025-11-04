@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Managers can manage work entries in their company" ON public.work_entries;

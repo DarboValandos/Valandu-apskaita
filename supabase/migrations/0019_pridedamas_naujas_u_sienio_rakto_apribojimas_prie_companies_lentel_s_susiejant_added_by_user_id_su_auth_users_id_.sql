@@ -1,0 +1,1 @@
+ALTER TABLE public.companies ADD CONSTRAINT fk_added_by_user_id FOREIGN KEY (added_by_user_id) REFERENCES auth.users(id) ON DELETE SET NULL;

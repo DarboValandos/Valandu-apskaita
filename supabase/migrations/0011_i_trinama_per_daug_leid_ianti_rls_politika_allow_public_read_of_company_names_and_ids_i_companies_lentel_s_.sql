@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Allow public read of company names and IDs" ON public.companies;

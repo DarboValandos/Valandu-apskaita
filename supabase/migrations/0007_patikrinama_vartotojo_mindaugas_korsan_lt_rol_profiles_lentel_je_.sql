@@ -1,0 +1,1 @@
+SELECT id, email, role, first_name, last_name, company_id FROM public.profiles WHERE email = 'mindaugas@korsan.lt';

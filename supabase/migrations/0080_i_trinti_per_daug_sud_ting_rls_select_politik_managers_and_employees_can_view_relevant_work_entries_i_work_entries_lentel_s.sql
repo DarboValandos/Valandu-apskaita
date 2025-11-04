@@ -1,0 +1,1 @@
+DROP POLICY IF EXISTS "Managers and employees can view relevant work entries" ON public.work_entries;

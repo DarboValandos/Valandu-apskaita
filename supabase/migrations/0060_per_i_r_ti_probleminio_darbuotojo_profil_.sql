@@ -1,0 +1,1 @@
+SELECT id, first_name, last_name, email, role, company_id FROM public.profiles WHERE id = 'b2b8073b-64aa-4ae3-b2b5-28aae11645d2';

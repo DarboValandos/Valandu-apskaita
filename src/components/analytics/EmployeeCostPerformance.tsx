@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Profile, Project, EmployeeProjectMonthlySummary } from '@/types/supabase'; // Updated import
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader2, CalendarIcon, Euro, TrendingUp, Clock, Briefcase, Filter, BarChart2, PieChart as PieChartIcon, Users, Maximize } from 'lucide-react';
-import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { format } from 'date-fns'; // Removed startOfMonth, endOfMonth
 import { lt } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -31,7 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { calculateEmployeeAnalytics, EmployeeAnalyticsSummary } from '@/utils/analyticsCalculations'; // Keep for now, will simplify
+import { EmployeeAnalyticsSummary } from '@/utils/analyticsCalculations'; // Removed calculateEmployeeAnalytics
 import ExportAnalyticsToExcel from '@/components/ExportAnalyticsToExcel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -68,8 +68,7 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
   const [isMostExpensiveChartFullScreenOpen, setIsMostExpensiveChartFullScreenOpen] = useState(false);
   const [isHoursWorkedChartFullScreenOpen, setIsHoursWorkedChartFullScreenOpen] = useState(false);
 
-  const year = selectedMonth.getFullYear();
-  const month = selectedMonth.getMonth() + 1; // 1-indexed month
+  // Removed unused 'year' and 'month' variables
   const monthKey = format(selectedMonth, 'yyyy-MM');
 
   const companyIdToFilter = useMemo(() => {

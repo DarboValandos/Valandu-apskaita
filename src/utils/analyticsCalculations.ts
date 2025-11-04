@@ -1,5 +1,4 @@
 import { Profile, EmployeeProjectMonthlySummary } from '@/types/supabase'; // Updated import
-import { format } from 'date-fns'; // Added missing import for format
 
 export interface EmployeeAnalyticsSummary {
   employee: Profile;

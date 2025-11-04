@@ -1,4 +1,5 @@
-import { Profile, EmployeeProjectMonthlySummary } from '@/types/supabase'; // Updated import
+import { Profile, Project, EmployeeProjectMonthlySummary } from '@/types/supabase'; // Updated import
+// Removed unused date-fns imports and helper functions as calculations are now in DB
 
 export interface EmployeeAnalyticsSummary {
   employee: Profile;
@@ -18,10 +19,8 @@ export interface EmployeeAnalyticsSummary {
 export const calculateEmployeeAnalytics = (
   employees: Profile[],
   employeeProjectMonthlySummaries: EmployeeProjectMonthlySummary[], // Now receives pre-aggregated data
-  // Removed allProjects: Project[] as it's no longer directly used here
+  allProjects: Project[] // Still needed for project names if not joined
 ): EmployeeAnalyticsSummary[] => {
-  // console.log('calculateEmployeeAnalytics: Starting calculation for month:', format(selectedMonth, 'yyyy-MM')); // DEBUG LOG // Removed selectedMonth as it's not passed here
-  // console.log('calculateEmployeeAnalytics: Total employees passed:', employees.length); // DEBUG LOG
   const analyticsData: EmployeeAnalyticsSummary[] = [];
   const aggregatedDataMap = new Map<string, EmployeeAnalyticsSummary>();
 

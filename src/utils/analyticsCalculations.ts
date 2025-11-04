@@ -1,5 +1,5 @@
 import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend } from 'date-fns';
+import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format } from 'date-fns';
 import { isPublicHoliday } from '@/lib/utils';
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti
@@ -47,8 +47,7 @@ const getHourlyRateForDate = (
 
 export interface EmployeeAnalyticsSummary {
   employee: Profile;
-  actualWorkedHours: number; // Tikrosios dirbtos valandos (tik 'hours' įrašai)
-  totalBillableHours: number; // Bendras apmokamų valandų skaičius (dirbtos + apmokamos atostogos)
+  totalHoursWorked: number;
   normalHours: number;
   overtimeHours: number;
   leaveDays: number;
@@ -62,7 +61,7 @@ export interface EmployeeAnalyticsSummary {
 
 export const calculateEmployeeAnalytics = (
   employees: Profile[],
-  allWorkEntries: WorkEntry[],
+  allWorkEntries: WorkEntry[], // Renamed to allWorkEntries to emphasize it's the full set for the month
   monthlyNorms: MonthlyNorm[],
   employeeSalaries: EmployeeSalary[],
   selectedMonth: Date,
@@ -76,19 +75,20 @@ export const calculateEmployeeAnalytics = (
   const monthEnd = endOfMonth(selectedMonth);
 
   employees.forEach(employee => {
+    // Filter all work entries for this employee within the selected month
     const employeeAllMonthlyEntries = allWorkEntries.filter(entry =>
       entry.user_id === employee.id &&
       parseISO(entry.date) >= monthStart &&
       parseISO(entry.date) <= monthEnd
     );
 
-    // Jei nėra įrašų darbuotojui per mėnesį, praleidžiame
+    // If no entries for the employee in the month, skip
     if (employeeAllMonthlyEntries.length === 0) {
       return;
     }
 
-    // --- Apskaičiuojame darbuotojo bendras mėnesio valandas ir išlaidas (visuose projektuose) ---
-    let actualWorkedHoursOnlyForMonth = 0; // Tik 'hours' įrašai
+    // --- Calculate employee's total monthly hours and costs (across all projects) ---
+    let totalActualWorkedHoursForMonth = 0;
     let totalPaidLeaveHoursForMonth = 0;
     let totalAbsenceWorkingDaysForMonth = 0;
     let hasUnspecifiedRateForMonth = false;
@@ -99,6 +99,7 @@ export const calculateEmployeeAnalytics = (
     );
     const baseMonthlyNormHours = monthlyNormEntry?.hours_norm || (calculateWorkingDays(selectedMonth) * 8);
 
+    // Get the latest hourly rate for the employee for this month (e.g., as of month end)
     const representativeHourlyRate = getHourlyRateForDate(employee.id, monthEnd, employeeSalaries);
     if (representativeHourlyRate === null || representativeHourlyRate === 0) {
       hasUnspecifiedRateForMonth = true;
@@ -109,9 +110,9 @@ export const calculateEmployeeAnalytics = (
       const isWorkingDay = !isWeekend(entryDate) && !isPublicHoliday(entryDate);
 
       if (entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
-        actualWorkedHoursOnlyForMonth += entry.hours;
+        totalActualWorkedHoursForMonth += entry.hours;
       } else if (entry.entry_type === 'leave' && entry.paid_leave) {
-        totalPaidLeaveHoursForMonth += 8; // Darome prielaidą, kad 8 valandos per apmokamų atostogų dieną
+        totalPaidLeaveHoursForMonth += 8; // Assuming 8 hours per paid leave day
         if (isWorkingDay) {
           totalAbsenceWorkingDaysForMonth++;
         }
@@ -123,7 +124,7 @@ export const calculateEmployeeAnalytics = (
     });
 
     const adjustedMonthlyNorm = Math.max(0, baseMonthlyNormHours - (totalAbsenceWorkingDaysForMonth * 8));
-    const employeeTotalBillableHoursForMonth = actualWorkedHoursOnlyForMonth + totalPaidLeaveHoursForMonth;
+    const employeeTotalBillableHoursForMonth = totalActualWorkedHoursForMonth + totalPaidLeaveHoursForMonth;
 
     const employeeNormalHoursForMonth = Math.min(employeeTotalBillableHoursForMonth, adjustedMonthlyNorm);
     const employeeOvertimeHoursForMonth = Math.max(0, employeeTotalBillableHoursForMonth - adjustedMonthlyNorm);
@@ -131,14 +132,13 @@ export const calculateEmployeeAnalytics = (
     if (!hasUnspecifiedRateForMonth && representativeHourlyRate !== null) {
       employeeTotalLaborCostForMonth =
         (employeeNormalHoursForMonth * representativeHourlyRate) +
-        (employeeOvertimeHoursForMonth * representativeHourlyRate * 1.5); // 1.5x už viršvalandžius
+        (employeeOvertimeHoursForMonth * representativeHourlyRate * 1.5); // 1.5x for overtime
     } else {
-      employeeTotalLaborCostForMonth = 0;
+      employeeTotalLaborCostForMonth = 0; // If rate is unspecified, cost is 0
     }
 
-    // --- Nustatome analitikos suvestinės vertes pagal selectedProjectId ---
-    let summaryActualWorkedHours = 0;
-    let summaryTotalBillableHours = 0;
+    // --- Determine values for the analytics summary based on selectedProjectId ---
+    let summaryTotalHoursWorked = 0;
     let summaryNormalHours = 0;
     let summaryOvertimeHours = 0;
     let summaryLeaveDays = 0;
@@ -149,37 +149,31 @@ export const calculateEmployeeAnalytics = (
     const projectsWorkedOnMap = new Map<string, { id: string; name: string }>();
 
     if (selectedProjectId) {
-      // Jei pasirinktas konkretus projektas, valandos ir išlaidos priskiriamos proporcingai
+      // If a specific project is selected, attribute hours and costs proportionally
       const hoursOnSelectedProjectInMonth = employeeAllMonthlyEntries
         .filter(entry => entry.project_id === selectedProjectId && entry.entry_type === 'hours' && entry.hours !== null)
         .reduce((sum, entry) => sum + entry.hours!, 0);
 
-      const paidLeaveHoursOnSelectedProject = employeeAllMonthlyEntries
-        .filter(entry => entry.project_id === selectedProjectId && entry.entry_type === 'leave' && entry.paid_leave)
-        .length * 8; // Darome prielaidą, kad 8 valandos per apmokamų atostogų dieną
-
-      const totalProjectSpecificBillableHours = hoursOnSelectedProjectInMonth + paidLeaveHoursOnSelectedProject;
-
-      if (employeeTotalBillableHoursForMonth > 0) {
-        const proportion = totalProjectSpecificBillableHours / employeeTotalBillableHoursForMonth;
-        summaryActualWorkedHours = hoursOnSelectedProjectInMonth;
-        summaryTotalBillableHours = totalProjectSpecificBillableHours;
+      if (totalActualWorkedHoursForMonth > 0) {
+        const proportion = hoursOnSelectedProjectInMonth / totalActualWorkedHoursForMonth;
+        summaryTotalHoursWorked = hoursOnSelectedProjectInMonth;
         summaryNormalHours = employeeNormalHoursForMonth * proportion;
         summaryOvertimeHours = employeeOvertimeHoursForMonth * proportion;
         summaryTotalCost = employeeTotalLaborCostForMonth * proportion;
       } else {
-        summaryActualWorkedHours = 0;
-        summaryTotalBillableHours = 0;
+        // If no actual hours worked in the month, but a project is selected, then 0 for all
+        summaryTotalHoursWorked = 0;
         summaryNormalHours = 0;
         summaryOvertimeHours = 0;
         summaryTotalCost = 0;
       }
-      // Atostogos/ligos nėra susijusios su konkrečiu projektu, todėl jos yra 0, kai filtruojama pagal projektą
+      // Leave/Absence are not project-specific, so they are 0 when filtering by project
       summaryLeaveDays = 0;
       summaryLeaveHours = 0;
       summaryAbsenceDays = 0;
 
-      if (totalProjectSpecificBillableHours > 0) {
+      // Add the selected project to projectsWorkedOn if hours were recorded for it
+      if (hoursOnSelectedProjectInMonth > 0) {
         const project = allProjects.find(p => p.id === selectedProjectId);
         if (project) {
           projectsWorkedOnMap.set(project.id, { id: project.id, name: project.name });
@@ -187,16 +181,16 @@ export const calculateEmployeeAnalytics = (
       }
 
     } else {
-      // Jei nepasirinktas konkretus projektas, naudojamos darbuotojo bendros mėnesio vertės
-      summaryActualWorkedHours = actualWorkedHoursOnlyForMonth;
-      summaryTotalBillableHours = employeeTotalBillableHoursForMonth;
+      // If no specific project is selected, use the employee's total monthly values
+      summaryTotalHoursWorked = totalActualWorkedHoursForMonth;
       summaryNormalHours = employeeNormalHoursForMonth;
       summaryOvertimeHours = employeeOvertimeHoursForMonth;
       summaryLeaveDays = employeeAllMonthlyEntries.filter(entry => entry.entry_type === 'leave').length;
-      summaryLeaveHours = summaryLeaveDays * 8;
+      summaryLeaveHours = summaryLeaveDays * 8; // Assuming 8 hours per leave day
       summaryAbsenceDays = employeeAllMonthlyEntries.filter(entry => entry.entry_type === 'absence').length;
       summaryTotalCost = employeeTotalLaborCostForMonth;
 
+      // Collect all unique projects worked on by this employee in the month
       employeeAllMonthlyEntries.forEach(entry => {
         if (entry.project_id && entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
           const project = allProjects.find(p => p.id === entry.project_id);
@@ -207,14 +201,13 @@ export const calculateEmployeeAnalytics = (
       });
     }
 
-    // Įtraukiame darbuotoją į analitikos duomenis, jei yra apmokamų valandų, atostogų dienų ar ligos dienų filtruotoje srityje
-    if (summaryTotalBillableHours > 0 || summaryLeaveDays > 0 || summaryAbsenceDays > 0) {
-      const costPerHour = summaryTotalBillableHours > 0 ? summaryTotalCost / summaryTotalBillableHours : 0;
+    // Only add to analyticsData if there are actual hours or leave/absence days in the filtered scope
+    if (summaryTotalHoursWorked > 0 || summaryLeaveDays > 0 || summaryAbsenceDays > 0) {
+      const costPerHour = summaryTotalHoursWorked > 0 ? summaryTotalCost / summaryTotalHoursWorked : 0;
 
       analyticsData.push({
         employee,
-        actualWorkedHours: summaryActualWorkedHours,
-        totalBillableHours: summaryTotalBillableHours,
+        totalHoursWorked: summaryTotalHoursWorked,
         normalHours: summaryNormalHours,
         overtimeHours: summaryOvertimeHours,
         leaveDays: summaryLeaveDays,

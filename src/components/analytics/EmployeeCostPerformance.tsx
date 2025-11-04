@@ -220,10 +220,10 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
 
   const chartDataHoursWorked = useMemo(() => {
     return [...analyticsData]
-      .sort((a, b) => b.totalBillableHours - a.totalBillableHours) // Use totalBillableHours
+      .sort((a, b) => b.totalHoursWorked - a.totalHoursWorked)
       .map(item => ({
         name: `${item.employee.first_name} ${item.employee.last_name}`,
-        hours: parseFloat(item.totalBillableHours.toFixed(1)), // Use totalBillableHours
+        hours: parseFloat(item.totalHoursWorked.toFixed(1)),
       }));
   }, [analyticsData]);
 
@@ -563,9 +563,8 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
                       <TableHeader>
                         <TableRow>
                           <TableHead>Darbuotojas</TableHead>
-                          <TableHead className="text-right">Faktinės valandos</TableHead> {/* NEW: Actual Hours */}
-                          <TableHead className="text-right">Bendrai valandų</TableHead> {/* UPDATED: Now total billable hours */}
                           <TableHead className="text-right">Bendra kaina (€)</TableHead>
+                          <TableHead className="text-right">Bendrai valandų</TableHead>
                           <TableHead className="text-right">Kaina už valandą (€)</TableHead>
                           <TableHead className="text-right">Nenurodytas tarifas</TableHead>
                           <TableHead>Dirbti objektai</TableHead>
@@ -575,9 +574,8 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
                         {analyticsData.sort((a, b) => a.costPerHour - b.costPerHour).map(item => (
                           <TableRow key={item.employee.id}>
                             <TableCell>{item.employee.first_name} {item.employee.last_name}</TableCell>
-                            <TableCell className="text-right">{item.actualWorkedHours.toFixed(1)}</TableCell> {/* NEW: Actual Hours */}
-                            <TableCell className="text-right">{item.totalBillableHours.toFixed(1)}</TableCell> {/* UPDATED: Total Billable Hours */}
                             <TableCell className="text-right">{item.totalCost.toFixed(2)}</TableCell>
+                            <TableCell className="text-right">{item.totalHoursWorked.toFixed(1)}</TableCell>
                             <TableCell className="text-right">{item.costPerHour.toFixed(2)}</TableCell>
                             <TableCell className="text-right">{item.hasUnspecifiedRate ? 'Taip' : 'Ne'}</TableCell>
                             <TableCell>

@@ -13,7 +13,7 @@ import {
 import { format, parseISO, startOfMonth, endOfMonth, eachMonthOfInterval, isWeekend, eachDayOfInterval } from 'date-fns';
 import { lt } from 'date-fns/locale';
 import { WorkEntry, EmployeeSalary, ProjectExpense, ProjectInvoice, MonthlyNorm } from '@/types/supabase';
-import { getBaseHourlyRateForDate } from '@/utils/projectCalculations'; // Importuojame bendrą funkciją
+import { getHourlyRateForDate } from '@/utils/projectCalculations'; // Importuojame bendrą funkciją
 import { isPublicHoliday } from '@/lib/utils';
 import { ProjectWithDetails } from '@/pages/ProjectManagement'; // Import ProjectWithDetails
 
@@ -36,6 +36,8 @@ interface MonthlyFinancialData {
   total_expenses: number;
   revenue: number;
   profit: number;
+  normal_hours: number; // NEW: Normal hours for the month
+  overtime_hours: number; // NEW: Overtime hours for the month
 }
 
 interface ProjectHistoricalAnalysisProps {
@@ -99,7 +101,7 @@ const ProjectHistoricalAnalysis: React.FC<ProjectHistoricalAnalysisProps> = ({
         if (entry.entry_type === 'hours' && entry.hours !== null) {
           dataMap[monthKey].hours += entry.hours;
 
-          const baseHourlyRate = getBaseHourlyRateForDate(entry.user_id, entryDate, employeeSalariesForHistorical);
+          const baseHourlyRate = getHourlyRateForDate(entry.user_id, entryDate, employeeSalariesForHistorical);
           const totalEmployeeHoursInMonth = employeeMonthlyHoursMap.get(entry.user_id)?.get(monthKey) || 0;
 
           const monthlyNormEntry = allMonthlyNorms.find(
@@ -122,7 +124,7 @@ const ProjectHistoricalAnalysis: React.FC<ProjectHistoricalAnalysisProps> = ({
         }
         // Add paid leave costs
         if (entry.entry_type === 'leave' && entry.paid_leave) {
-          const baseHourlyRate = getBaseHourlyRateForDate(entry.user_id, entryDate, employeeSalariesForHistorical);
+          const baseHourlyRate = getHourlyRateForDate(entry.user_id, entryDate, employeeSalariesForHistorical);
           dataMap[monthKey].labor_cost += 8 * baseHourlyRate; // Assuming 8 hours per paid leave day
         }
       }

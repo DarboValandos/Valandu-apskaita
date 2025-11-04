@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import ExportStatisticsToExcel from '@/components/ExportStatisticsToExcel';
 import { useMonthlyWorkEntriesDeletion } from '@/hooks/useMonthlyWorkEntriesDeletion';
+import { getHourlyRateForDate } from '@/utils/projectCalculations'; // Import the utility function
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti
 const calculateWorkingDays = (date: Date) => {
@@ -180,6 +181,27 @@ const Statistics = () => {
     enabled: employeeIds.length > 0,
   });
 
+  const { data: allWorkEntriesForMonth = [], isLoading: isLoadingAllWorkEntriesForMonth } = useQuery<WorkEntry[]>({
+    queryKey: ['allWorkEntriesForStatistics', effectiveCompanyId, start, end, employeeIds],
+    queryFn: async (): Promise<WorkEntry[]> => {
+      if (employeeIds.length === 0) return [];
+      const { data, error } = await supabase
+        .from('work_entries')
+        .select('id, user_id, project_id, hours, date, entry_type, description, created_at, updated_at, created_by_user_id, approved, paid_leave, entry_mode_at_creation, start_time, end_time, break_time')
+        .in('user_id', employeeIds)
+        .gte('date', start)
+        .lte('date', end);
+
+      if (error) {
+        console.error('Statistics: Error fetching all work entries for month:', error);
+        showError('Nepavyko įkelti visų darbo įrašų mėnesiui.');
+        return [];
+      }
+      return data || [];
+    },
+    enabled: employeeIds.length > 0,
+  });
+
   const { data: monthlyNorms = [], isLoading: isLoadingMonthlyNorms } = useQuery<MonthlyNorm[]>({
     queryKey: ['monthlyNorms', effectiveCompanyId, year, month],
     queryFn: async () => {
@@ -222,14 +244,14 @@ const Statistics = () => {
     enabled: employeeIds.length > 0,
   });
 
-  const loadingStats = isLoadingEmployees || isLoadingEmployeeSummaries || isLoadingMonthlyTotals || isLoadingLeaveAbsenceWorkEntries || isLoadingMonthlyNorms || isLoadingSalaries;
+  const loadingStats = isLoadingEmployees || isLoadingEmployeeSummaries || isLoadingMonthlyTotals || isLoadingLeaveAbsenceWorkEntries || isLoadingAllWorkEntriesForMonth || isLoadingMonthlyNorms || isLoadingSalaries;
 
   const calculateEmployeeSummary = useCallback((employee: Profile) => {
     const summary = employeeSummaries.find(s => s.employee_id === employee.id);
     const employeeLeaveAbsenceEntries = leaveAbsenceWorkEntries.filter(entry => entry.user_id === employee.id);
+    const employeeWorkEntriesForMonth = allWorkEntriesForMonth.filter(entry => entry.user_id === employee.id); // All work entries for the month
 
-    const totalHoursWorked = summary?.total_hours || 0;
-    const totalCost = summary?.total_costs || 0;
+    const totalHoursWorked = summary?.total_hours || 0; // This is total hours from DB summary
 
     const leaveDays = employeeLeaveAbsenceEntries.filter(entry => entry.entry_type === 'leave').length;
     const paidLeaveDays = employeeLeaveAbsenceEntries.filter(entry => entry.entry_type === 'leave' && entry.paid_leave).length;
@@ -241,49 +263,108 @@ const Statistics = () => {
     let adjustedNorm = specificMonthlyNorm?.hours_norm || (calculateWorkingDays(selectedDate) * 8);
     adjustedNorm = Math.max(0, adjustedNorm - ((leaveDays + absenceDays) * 8));
 
+    // Recalculate normal and overtime hours based on totalHoursWorked (from DB summary)
     const hoursWithoutOvertime = Math.min(totalHoursWorked, adjustedNorm);
     const overtime = Math.max(0, totalHoursWorked - adjustedNorm);
 
-    // Calculate payment for total hours (from employee_summary.total_costs)
-    // We need to determine if there's an unspecified rate.
+    // --- NEW: Detailed payment calculation ---
+    let calculatedPayment = 0;
     let hasUnspecifiedRate = false;
-    if (totalHoursWorked > 0 && totalCost === 0) { // If hours worked but cost is 0, might indicate missing rate
-      const latestSalary = employeeSalaries
-        .filter(s => s.user_id === employee.id)
-        .sort((a, b) => parseISO(b.effective_date).getTime() - parseISO(a.effective_date).getTime())[0];
-      if (!latestSalary || latestSalary.hourly_rate === 0) {
-        hasUnspecifiedRate = true;
-      }
+    let totalBillableHoursForCalculation = 0; // Sum of actual hours + paid leave hours (8h/day)
+
+    // Group entries by date and calculate daily billable hours
+    const dailyBillableHoursMap = new Map<string, { date: Date; hours: number; isPaidLeave: boolean }>();
+
+    employeeWorkEntriesForMonth.forEach(entry => {
+        const entryDate = parseISO(entry.date);
+        const dateKey = format(entryDate, 'yyyy-MM-dd');
+        let dailyHours = dailyBillableHoursMap.get(dateKey)?.hours || 0;
+        let isPaidLeave = dailyBillableHoursMap.get(dateKey)?.isPaidLeave || false;
+
+        if (entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
+            dailyHours += entry.hours;
+        } else if (entry.entry_type === 'leave' && entry.paid_leave) {
+            dailyHours += 8; // Assuming 8 hours per paid leave day
+            isPaidLeave = true;
+        }
+        dailyBillableHoursMap.set(dateKey, { date: entryDate, hours: dailyHours, isPaidLeave });
+        totalBillableHoursForCalculation += dailyHours;
+    });
+
+    // Determine normal and overtime hours for the month
+    let remainingHoursForNorm = adjustedNorm;
+    let hoursToPayAtNormalRate = Math.min(totalBillableHoursForCalculation, remainingHoursForNorm);
+    let hoursToPayAtOvertimeRate = Math.max(0, totalBillableHoursForCalculation - hoursToPayAtNormalRate);
+
+    // Iterate through daily entries to apply rates and calculate total payment
+    const sortedDailyEntries = Array.from(dailyBillableHoursMap.values()).sort((a, b) => a.date.getTime() - b.date.getTime());
+
+    for (const dailyEntry of sortedDailyEntries) {
+        const hourlyRate = getHourlyRateForDate(employee.id, dailyEntry.date, employeeSalaries);
+
+        if (hourlyRate === null || hourlyRate === 0) {
+            hasUnspecifiedRate = true;
+            break; // If any day has an unspecified rate, the total payment is null
+        }
+
+        let hoursForThisDay = dailyEntry.hours;
+        let costForThisDay = 0;
+
+        // Distribute daily hours between normal and overtime buckets
+        let normalHoursFromDay = 0;
+        let overtimeHoursFromDay = 0;
+
+        if (hoursToPayAtNormalRate > 0) {
+            normalHoursFromDay = Math.min(hoursForThisDay, hoursToPayAtNormalRate);
+            hoursToPayAtNormalRate -= normalHoursFromDay;
+            hoursForThisDay -= normalHoursFromDay;
+            costForThisDay += normalHoursFromDay * hourlyRate;
+        }
+
+        if (hoursToPayAtOvertimeRate > 0 && hoursForThisDay > 0) {
+            overtimeHoursFromDay = Math.min(hoursForThisDay, hoursToPayAtOvertimeRate);
+            hoursToPayAtOvertimeRate -= overtimeHoursFromDay;
+            hoursForThisDay -= overtimeHoursFromDay;
+            costForThisDay += overtimeHoursFromDay * hourlyRate * 1.5;
+        }
+        
+        calculatedPayment += costForThisDay;
     }
-    
-    const paymentForTotalHours = hasUnspecifiedRate ? null : totalCost;
+
+    const paymentForTotalHours = hasUnspecifiedRate ? null : calculatedPayment;
 
     const hasLeaveDays = leaveDays > 0;
     const allLeaveDaysPaid = hasLeaveDays && paidLeaveDays === leaveDays;
 
     return { totalHoursWorked, adjustedNorm, overtime, leaveDays, paidLeaveDays, absenceDays, hoursWithoutOvertime, paymentForTotalHours, hasUnspecifiedRate, hasLeaveDays, allLeaveDaysPaid };
-  }, [employeeSummaries, leaveAbsenceWorkEntries, monthlyNorms, selectedDate, year, month, employeeSalaries]);
+  }, [employeeSummaries, leaveAbsenceWorkEntries, allWorkEntriesForMonth, monthlyNorms, selectedDate, year, month, employeeSalaries]);
 
   const companySummary = useMemo(() => {
     let totalCompanyHoursWorked = monthlyTotals?.total_hours || 0;
-    let totalCompanyOvertime = 0; // This needs to be calculated from individual employee summaries
-    let totalCompanyHoursWithoutOvertime = 0; // This needs to be calculated from individual employee summaries
-    let totalCompanyPayment: number | null = monthlyTotals?.total_labor_costs || 0;
+    let totalCompanyOvertime = 0;
+    let totalCompanyHoursWithoutOvertime = 0;
+    let totalCompanyPayment: number | null = 0; // Initialize to 0 for aggregation
     let hasUnspecifiedRates = false;
 
-    // Calculate totalCompanyOvertime and totalCompanyHoursWithoutOvertime by iterating through employee summaries
     (filteredEmployees as Profile[]).forEach((employee: Profile) => {
       const { overtime, hoursWithoutOvertime, hasUnspecifiedRate, paymentForTotalHours } = calculateEmployeeSummary(employee);
       totalCompanyOvertime += overtime;
       totalCompanyHoursWithoutOvertime += hoursWithoutOvertime;
       if (hasUnspecifiedRate) {
         hasUnspecifiedRates = true;
-        totalCompanyPayment = null; // If any employee has unspecified rates, the total becomes unspecified
-      } else if (totalCompanyPayment !== null && paymentForTotalHours !== null) {
-        // Only add if totalCompanyPayment is not already null due to unspecified rates
-        // This sum is already handled by monthlyTotals.total_labor_costs, so we just need to check for unspecified rates.
+      }
+      if (paymentForTotalHours !== null) {
+        if (totalCompanyPayment !== null) { // Only add if totalCompanyPayment is not already null
+          totalCompanyPayment += paymentForTotalHours;
+        }
+      } else {
+        hasUnspecifiedRates = true; // If any employee has null payment, the total is also null
       }
     });
+
+    if (hasUnspecifiedRates) {
+      totalCompanyPayment = null;
+    }
 
     const companyWideMonthlyNormEntry = monthlyNorms.find(
       norm => norm.company_id === effectiveCompanyId && norm.year === year && norm.month === month
@@ -329,6 +410,7 @@ const Statistics = () => {
       queryClient.invalidateQueries({ queryKey: ['employeeSummaries'] }); // Invalidate employee summaries
       queryClient.invalidateQueries({ queryKey: ['monthlyTotals'] }); // Invalidate monthly totals
       queryClient.invalidateQueries({ queryKey: ['employeesInCompany'] }); // Invalidate to refresh remaining_leave_days
+      queryClient.invalidateQueries({ queryKey: ['allWorkEntriesForStatistics'] }); // Invalidate all work entries for recalculation
     },
     onError: (err) => {
       showError(err);

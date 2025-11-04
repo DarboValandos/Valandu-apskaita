@@ -12,8 +12,8 @@ const calculateWorkingDays = (date: Date): number => {
   return days.filter(day => !isWeekend(day) && !isPublicHoliday(day)).length;
 };
 
-// Helper to get base hourly rate for a specific user at a given date
-export const getBaseHourlyRateForDate = ( // Renamed to clarify it's the base rate
+// Helper to get hourly rate for a specific user at a given date
+export const getHourlyRateForDate = ( // Renamed to clarify it's the base rate
   userId: string,
   date: Date,
   employeeSalaries: EmployeeSalary[]
@@ -87,7 +87,7 @@ export const calculateProjectDetails = (
       const hoursOnThisProject = new Map<string, number>();
 
       employeeEntriesInMonth.forEach(entry => {
-        const baseHourlyRate = getBaseHourlyRateForDate(employeeId, parseISO(entry.date), allEmployeeSalaries);
+        const baseHourlyRate = getHourlyRateForDate(employeeId, parseISO(entry.date), allEmployeeSalaries);
         if (entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
           actualWorkedHours += entry.hours;
           baseCostWorkedHours += entry.hours * baseHourlyRate;
@@ -145,7 +145,7 @@ export const calculateProjectDetails = (
       const normalWorkedHoursForEmployee = Math.min(monthlyAgg.actualWorkedHours, adjustedMonthlyNorm);
       const overtimeWorkedHoursForEmployee = Math.max(0, monthlyAgg.actualWorkedHours - adjustedMonthlyNorm);
 
-      const baseHourlyRateForMonth = getBaseHourlyRateForDate(employeeId, monthDate, allEmployeeSalaries);
+      const baseHourlyRateForMonth = getHourlyRateForDate(employeeId, monthDate, allEmployeeSalaries);
 
       // Calculate total labor cost for this employee in this month (including overtime premium and paid leave)
       const totalMonthlyLaborCostForEmployee =

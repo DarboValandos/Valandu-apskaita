@@ -1,5 +1,5 @@
 import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format } from 'date-fns';
+import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend } from 'date-fns';
 import { isPublicHoliday } from '@/lib/utils';
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti

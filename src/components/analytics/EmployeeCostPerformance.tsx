@@ -107,6 +107,7 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
       
       const { data, error } = await query;
       if (error) throw error;
+      console.log('EmployeeCostPerformance: Fetched allProjects:', data); // DEBUG LOG
       return data || [];
     },
     enabled: isQueryEnabled,
@@ -136,6 +137,7 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
 
       const { data, error } = await query;
       if (error) throw error;
+      console.log('EmployeeCostPerformance: Fetched allWorkEntries:', data); // DEBUG LOG
       return data || [];
     },
     enabled: isQueryEnabled && allEmployees.length > 0,
@@ -163,6 +165,7 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
       
       const { data, error } = await query;
       if (error) throw error;
+      console.log('EmployeeCostPerformance: Fetched allMonthlyNorms:', data); // DEBUG LOG
       return data || [];
     },
     enabled: isQueryEnabled,
@@ -181,6 +184,7 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
         .select('*')
         .in('user_id', employeeIdsInScope);
       if (error) throw error;
+      console.log('EmployeeCostPerformance: Fetched allEmployeeSalaries:', data); // DEBUG LOG
       return data || [];
     },
     enabled: isQueryEnabled && allEmployees.length > 0,
@@ -195,7 +199,16 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
       ? allEmployees.filter((emp: Profile) => emp.id === selectedEmployeeIdForAnalytics)
       : allEmployees;
 
-    return calculateEmployeeAnalytics(
+    console.log('EmployeeCostPerformance: Calling calculateEmployeeAnalytics with:'); // DEBUG LOG
+    console.log('  filteredEmployeesForCalc:', filteredEmployeesForCalc.map(e => e.first_name + ' ' + e.last_name));
+    console.log('  allWorkEntries count:', allWorkEntries.length);
+    console.log('  allMonthlyNorms count:', allMonthlyNorms.length);
+    console.log('  allEmployeeSalaries count:', allEmployeeSalaries.length);
+    console.log('  selectedMonth:', selectedMonth);
+    console.log('  selectedProjectId:', selectedProjectId);
+    console.log('  allProjects count:', allProjects.length);
+
+    const result = calculateEmployeeAnalytics(
       filteredEmployeesForCalc,
       allWorkEntries as WorkEntry[],
       allMonthlyNorms,
@@ -204,6 +217,8 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
       selectedProjectId,
       allProjects as Project[]
     );
+    console.log('EmployeeCostPerformance: Result of calculateEmployeeAnalytics:', result); // DEBUG LOG
+    return result;
   }, [
     isLoading,
     allEmployees,

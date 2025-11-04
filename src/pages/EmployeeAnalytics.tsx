@@ -8,7 +8,7 @@ import { Company, Profile } from '@/types/supabase';
 import { showError } from '@/utils/toast';
 import { Input } from '@/components/ui/input';
 import { useQuery } from '@tanstack/react-query'; // Import useQuery
-import { format } from 'date-fns'; // Import format
+import { format, parseISO, startOfMonth, endOfMonth, isAfter } from 'date-fns'; // Import date-fns functions
 
 const EmployeeAnalytics: React.FC = () => {
   const { profile, loading, supabase } = useSupabase();
@@ -50,7 +50,7 @@ const EmployeeAnalytics: React.FC = () => {
 
   // Fetch all employees for the selected company (or all companies if admin and no company selected)
   const { data: allEmployees = [], isLoading: isLoadingAllEmployees } = useQuery<Profile[]>({
-    queryKey: ['allEmployeesForAnalyticsPage', selectedCompanyIdForAnalytics, profile?.role],
+    queryKey: ['allEmployeesForAnalyticsPage', selectedCompanyIdForAnalytics, profile?.role, selectedMonth.toISOString()], // Add selectedMonth to queryKey
     queryFn: async (): Promise<Profile[]> => {
       if (!profile) return [];
       let query = supabase
@@ -71,7 +71,18 @@ const EmployeeAnalytics: React.FC = () => {
       
       const { data, error } = await query;
       if (error) throw error;
-      return data as Profile[] || [];
+
+      // NEW: Filter by termination_date based on selectedMonth
+      const filteredByTerminationDate = (data || []).filter(employee => {
+        if (!employee.termination_date) {
+          return true; // Employee is not terminated
+        }
+        const terminationDate = parseISO(employee.termination_date);
+        // Include employee if the start of the selected month is NOT after the end of their termination month
+        return !isAfter(startOfMonth(selectedMonth), endOfMonth(terminationDate));
+      });
+
+      return filteredByTerminationDate as Profile[];
     },
     enabled: !!profile && (profile.role === 'admin' || (profile.role === 'manager' && !!profile.company_id)),
   });

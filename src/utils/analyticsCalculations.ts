@@ -1,5 +1,5 @@
 import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format, isAfter } from 'date-fns'; // Added isAfter
+import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format, isAfter } from 'date-fns';
 import { isPublicHoliday } from '@/lib/utils';
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti
@@ -83,10 +83,10 @@ export const calculateEmployeeAnalytics = (
   employees.forEach(employee => {
     console.log(`calculateEmployeeAnalytics: Processing employee: ${employee.first_name} ${employee.last_name} (ID: ${employee.id})`); // DEBUG LOG
 
-    // NEW: Filter out employees if selectedMonth is after their termination_date
+    // The termination_date filter is now applied in EmployeeAnalytics.tsx, so it's less critical here,
+    // but keeping it for robustness if this function is called directly.
     if (employee.termination_date) {
       const terminationDate = parseISO(employee.termination_date);
-      // If the start of the selected month is AFTER the termination date, skip this employee
       if (isAfter(monthStart, terminationDate)) {
         console.log(`  Skipping employee ${employee.first_name} ${employee.last_name}: Selected month (${format(monthStart, 'yyyy-MM-dd')}) is after termination date (${format(terminationDate, 'yyyy-MM-dd')}).`);
         return;
@@ -100,6 +100,9 @@ export const calculateEmployeeAnalytics = (
     );
 
     console.log(`  Found ${employeeAllMonthlyEntries.length} entries for this employee in the selected month.`); // DEBUG LOG
+    if (employeeAllMonthlyEntries.length > 0) {
+      console.log('  Employee entries for month:', employeeAllMonthlyEntries.map(e => ({ date: e.date, hours: e.hours, type: e.entry_type, projectId: e.project_id })));
+    }
 
     // --- Apskaičiuojame darbuotojo bendras mėnesio valandas ir išlaidas (visuose projektuose) ---
     let actualWorkedHoursOnlyForMonth = 0; // Tik 'hours' įrašai
@@ -124,17 +127,25 @@ export const calculateEmployeeAnalytics = (
 
       if (entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
         actualWorkedHoursOnlyForMonth += entry.hours;
+        console.log(`    Adding ${entry.hours} hours from entry on ${entry.date}. Current actualWorkedHoursOnlyForMonth: ${actualWorkedHoursOnlyForMonth}`);
       } else if (entry.entry_type === 'leave' && entry.paid_leave) {
         totalPaidLeaveHoursForMonth += 8; // Darome prielaidą, kad 8 valandos per apmokamų atostogų dieną
         if (isWorkingDay) {
           totalAbsenceWorkingDaysForMonth++;
         }
+        console.log(`    Adding 8 paid leave hours from entry on ${entry.date}. Current totalPaidLeaveHoursForMonth: ${totalPaidLeaveHoursForMonth}`);
       } else if (entry.entry_type === 'absence' || entry.entry_type === 'no_show') {
         if (isWorkingDay) {
           totalAbsenceWorkingDaysForMonth++;
         }
+        console.log(`    Adding 1 absence/no_show day from entry on ${entry.date}. Current totalAbsenceWorkingDaysForMonth: ${totalAbsenceWorkingDaysForMonth}`);
       }
     });
+
+    console.log(`  Final actualWorkedHoursOnlyForMonth for employee: ${actualWorkedHoursOnlyForMonth}`);
+    console.log(`  Final totalPaidLeaveHoursForMonth for employee: ${totalPaidLeaveHoursForMonth}`);
+    console.log(`  Final totalAbsenceWorkingDaysForMonth for employee: ${totalAbsenceWorkingDaysForMonth}`);
+
 
     const adjustedMonthlyNorm = Math.max(0, baseMonthlyNormHours - (totalAbsenceWorkingDaysForMonth * 8));
     const employeeTotalBillableHoursForMonth = actualWorkedHoursOnlyForMonth + totalPaidLeaveHoursForMonth;

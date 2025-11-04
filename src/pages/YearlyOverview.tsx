@@ -507,7 +507,7 @@ const YearlyOverview: React.FC = () => {
       const uniqueEmployeesInMonth = new Set(workEntriesInMonth.map(entry => entry.user_id)).size;
       totalMonthlyUniqueEmployees += uniqueEmployeesInMonth;
 
-      totalYearlyHoursWorked += (monthData.normal_hours + monthData.overtime_hours);
+      totalYearlyHoursWorked += (monthData.normal_hours + monthData.hours); // Changed from monthData.overtime_hours to monthData.hours
     });
 
     const numberOfMonthsForAverage = monthsToAggregate.length;
@@ -570,7 +570,7 @@ const YearlyOverview: React.FC = () => {
           event: '*',
           schema: 'public',
           table: 'work_entries',
-          filter: `user_id.in.(${employeeIdsInScope.join(',')})` // Filter by employees in scope
+          filter: `company_id=eq.${companyIdToFilter}` // Filter by company_id
         },
         (payload) => {
           console.log('Realtime: Work entry change received!', payload);

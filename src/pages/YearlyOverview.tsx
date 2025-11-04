@@ -167,7 +167,7 @@ const YearlyOverview: React.FC = () => {
     queryKey: ['monthlyHoursBreakdown', companyIdToFilter, selectedYear, selectedProjectIdForOverview],
     queryFn: async () => {
       if (!isQueryEnabled || !companyIdToFilter) return [];
-      const { data, error } = await supabase.rpc('get_monthly_hours_breakdown_for_year', {
+      const { data, error } = await supabase.rpc('get_yearly_monthly_hours_breakdown', { // Changed to get_yearly_monthly_hours_breakdown
         p_company_id: companyIdToFilter,
         p_year: selectedYear,
         p_project_id: selectedProjectIdForOverview, // Pass null for 'no-project'
@@ -507,7 +507,7 @@ const YearlyOverview: React.FC = () => {
       const uniqueEmployeesInMonth = new Set(workEntriesInMonth.map(entry => entry.user_id)).size;
       totalMonthlyUniqueEmployees += uniqueEmployeesInMonth;
 
-      totalYearlyHoursWorked += (monthData.normal_hours + monthData.hours); // Changed from monthData.overtime_hours to monthData.hours
+      totalYearlyHoursWorked += (monthData.normal_hours + monthData.overtime_hours); // Fixed: Sum normal_hours and overtime_hours
     });
 
     const numberOfMonthsForAverage = monthsToAggregate.length;

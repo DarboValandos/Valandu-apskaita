@@ -91,6 +91,8 @@ const ProjectHistoricalAnalysis: React.FC<ProjectHistoricalAnalysisProps> = ({
         total_expenses: 0,
         revenue: 0,
         profit: 0,
+        normal_hours: 0, // Initialized
+        overtime_hours: 0, // Initialized
       };
     });
 

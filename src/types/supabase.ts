@@ -244,3 +244,22 @@ export interface WorkHoursSummary {
   overtime_hours: number;
   last_updated: string;
 }
+
+// NEW: EmployeeProjectMonthlySummary interface
+export interface EmployeeProjectMonthlySummary {
+  id: string;
+  employee_id: string;
+  company_id: string;
+  project_id: string | null;
+  month: string; // YYYY-MM format
+  year: number;
+  month_num: number;
+  total_hours: number;
+  normal_hours: number;
+  overtime_hours: number;
+  total_cost: number;
+  has_unspecified_rate: boolean;
+  last_updated: string;
+  profiles?: { first_name: string | null; last_name: string | null; email: string | null; job_title: string | null } | null; // Joined profile data
+  projects?: { name: string } | null; // Joined project name
+}

@@ -7,8 +7,8 @@ import { Label } from '@/components/ui/label';
 import { Company, Profile } from '@/types/supabase';
 import { showError } from '@/utils/toast';
 import { Input } from '@/components/ui/input';
-import { useQuery } from '@tanstack/react-query'; // Import useQuery
-import { format, parseISO, startOfMonth, endOfMonth, isAfter } from 'date-fns'; // Import date-fns functions
+import { useQuery } from '@tanstack/react-query';
+import { format, parseISO, startOfMonth, endOfMonth, isAfter } from 'date-fns';
 
 const EmployeeAnalytics: React.FC = () => {
   const { profile, loading, supabase } = useSupabase();
@@ -17,10 +17,10 @@ const EmployeeAnalytics: React.FC = () => {
   const [selectedCompanyIdForAnalytics, setSelectedCompanyIdForAnalytics] = useState<string | null>(null);
   const [selectedEmployeeIdForAnalytics, setSelectedEmployeeIdForAnalytics] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState<Date>(new Date()); // NEW: State for selected month
+  const [selectedMonth, setSelectedMonth] = useState<Date>(new Date());
 
   useEffect(() => {
-    console.log('EmployeeAnalytics: Selected Month:', format(selectedMonth, 'yyyy-MM-dd')); // DEBUG LOG
+    console.log('EmployeeAnalytics: Selected Month:', format(selectedMonth, 'yyyy-MM-dd'));
   }, [selectedMonth]);
 
 
@@ -48,15 +48,14 @@ const EmployeeAnalytics: React.FC = () => {
     }
   }, [profile?.role, supabase]);
 
-  // Fetch all employees for the selected company (or all companies if admin and no company selected)
   const { data: allEmployees = [], isLoading: isLoadingAllEmployees } = useQuery<Profile[]>({
-    queryKey: ['allEmployeesForAnalyticsPage', selectedCompanyIdForAnalytics, profile?.role, selectedMonth.toISOString()], // Add selectedMonth to queryKey
+    queryKey: ['allEmployeesForAnalyticsPage', selectedCompanyIdForAnalytics, profile?.role, selectedMonth.toISOString()],
     queryFn: async (): Promise<Profile[]> => {
       if (!profile) return [];
       let query = supabase
         .from('profiles')
         .select('id, first_name, last_name, email, role, company_id, job_title, start_date, annual_leave_days, remaining_leave_days, individual_weekly_hours_norm, avatar_url, phone_number, created_at, manager_approval_status, approved_by_manager, termination_date')
-        .eq('role', 'employee') // ONLY fetch employees
+        .eq('role', 'employee')
         .order('last_name', { ascending: true });
 
       if (profile.role === 'admin') {
@@ -72,13 +71,11 @@ const EmployeeAnalytics: React.FC = () => {
       const { data, error } = await query;
       if (error) throw error;
 
-      // NEW: Filter by termination_date based on selectedMonth
       const filteredByTerminationDate = (data || []).filter(employee => {
         if (!employee.termination_date) {
-          return true; // Employee is not terminated
+          return true;
         }
         const terminationDate = parseISO(employee.termination_date);
-        // Include employee if the start of the selected month is NOT after the end of their termination month
         return !isAfter(startOfMonth(selectedMonth), endOfMonth(terminationDate));
       });
 
@@ -87,7 +84,6 @@ const EmployeeAnalytics: React.FC = () => {
     enabled: !!profile && (profile.role === 'admin' || (profile.role === 'manager' && !!profile.company_id)),
   });
 
-  // NEW: Filter employees based on search term
   const filteredEmployees = useMemo(() => {
     if (!searchTerm) {
       return allEmployees;
@@ -101,7 +97,6 @@ const EmployeeAnalytics: React.FC = () => {
     );
   }, [allEmployees, searchTerm]);
 
-  // NEW: Reset selected employee when search term changes
   useEffect(() => {
     setSelectedEmployeeIdForAnalytics(null);
   }, [searchTerm, selectedCompanyIdForAnalytics]);
@@ -137,8 +132,8 @@ const EmployeeAnalytics: React.FC = () => {
             onValueChange={(value) => {
               const newSelectedId = value === 'all' ? null : value;
               setSelectedCompanyIdForAnalytics(newSelectedId);
-              setSelectedEmployeeIdForAnalytics(null); // Reset employee selection when company changes
-              setSearchTerm(''); // Clear search term when company changes
+              setSelectedEmployeeIdForAnalytics(null);
+              setSearchTerm('');
             }}
             disabled={loadingCompanies}
           >
@@ -157,7 +152,6 @@ const EmployeeAnalytics: React.FC = () => {
         </div>
       )}
 
-      {/* NEW: Search Box */}
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
@@ -175,8 +169,8 @@ const EmployeeAnalytics: React.FC = () => {
         setSelectedEmployeeIdForAnalytics={setSelectedEmployeeIdForAnalytics}
         allEmployees={filteredEmployees}
         isLoadingAllEmployees={isLoadingAllEmployees}
-        selectedMonth={selectedMonth} // Pass selectedMonth
-        setSelectedMonth={setSelectedMonth} // Pass setSelectedMonth
+        selectedMonth={selectedMonth}
+        setSelectedMonth={setSelectedMonth}
       />
     </div>
   );

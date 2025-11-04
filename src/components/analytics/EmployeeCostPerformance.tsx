@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useSupabase } from '@/components/SessionContextProvider';
 import { useQuery } from '@tanstack/react-query';
-import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
+import { Profile, Project, EmployeeProjectMonthlySummary } from '@/types/supabase'; // Updated import
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader2, CalendarIcon, Euro, TrendingUp, Clock, Briefcase, Filter, BarChart2, PieChart as PieChartIcon, Users, Maximize } from 'lucide-react';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
@@ -31,7 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { calculateEmployeeAnalytics, EmployeeAnalyticsSummary } from '@/utils/analyticsCalculations';
+import { calculateEmployeeAnalytics, EmployeeAnalyticsSummary } from '@/utils/analyticsCalculations'; // Keep for now, will simplify
 import ExportAnalyticsToExcel from '@/components/ExportAnalyticsToExcel';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -50,8 +50,8 @@ interface EmployeeCostPerformanceProps {
   setSelectedEmployeeIdForAnalytics: (id: string | null) => void;
   allEmployees: Profile[];
   isLoadingAllEmployees: boolean;
-  selectedMonth: Date; // NEW: Accept selectedMonth as prop
-  setSelectedMonth: (date: Date) => void; // NEW: Accept setSelectedMonth as prop
+  selectedMonth: Date;
+  setSelectedMonth: (date: Date) => void;
 }
 
 const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
@@ -60,17 +60,17 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
   setSelectedEmployeeIdForAnalytics,
   allEmployees,
   isLoadingAllEmployees,
-  selectedMonth, // Use prop
-  setSelectedMonth, // Use prop
+  selectedMonth,
+  setSelectedMonth,
 }) => {
   const { supabase, effectiveProfile, effectiveCompanyId } = useSupabase();
-  // Removed internal selectedMonth state
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [isMostExpensiveChartFullScreenOpen, setIsMostExpensiveChartFullScreenOpen] = useState(false);
-  const [isHoursWorkedChartFullScreenOpen, setIsHoursWorkedChartFullScreenOpen] = useState(false); // NEW state for hours worked full screen
+  const [isHoursWorkedChartFullScreenOpen, setIsHoursWorkedChartFullScreenOpen] = useState(false);
 
   const year = selectedMonth.getFullYear();
-  const month = selectedMonth.getMonth() + 1;
+  const month = selectedMonth.getMonth() + 1; // 1-indexed month
+  const monthKey = format(selectedMonth, 'yyyy-MM');
 
   const companyIdToFilter = useMemo(() => {
     if (effectiveProfile?.role === 'admin') {
@@ -89,6 +89,42 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
     }
     return false;
   }, [effectiveProfile, companyIdToFilter]);
+
+  // NEW: Fetch data from employee_project_monthly_summary
+  const { data: employeeProjectMonthlySummaries = [], isLoading: isLoadingSummaries } = useQuery<EmployeeProjectMonthlySummary[]>({
+    queryKey: ['employeeProjectMonthlySummaries', companyIdToFilter, monthKey, selectedEmployeeIdForAnalytics, selectedProjectId],
+    queryFn: async (): Promise<EmployeeProjectMonthlySummary[]> => {
+      if (!isQueryEnabled || !companyIdToFilter) return [];
+
+      let query = supabase
+        .from('employee_project_monthly_summary')
+        .select(`
+          *,
+          profiles(first_name, last_name, email, job_title),
+          projects(name)
+        `)
+        .eq('company_id', companyIdToFilter)
+        .eq('month', monthKey);
+
+      if (selectedEmployeeIdForAnalytics) {
+        query = query.eq('employee_id', selectedEmployeeIdForAnalytics);
+      }
+      if (selectedProjectId) {
+        query = query.eq('project_id', selectedProjectId);
+      } else {
+        // If no specific project is selected, we want to include entries where project_id is NULL
+        // and also entries for specific projects.
+        // This requires a more complex filter or fetching all and filtering in client.
+        // For now, let's fetch all for the employee/company/month and aggregate in client.
+        // The SQL policy should handle visibility.
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: isQueryEnabled && !!companyIdToFilter,
+  });
 
   const { data: allProjects = [], isLoading: isLoadingAllProjects } = useQuery<Project[]>({
     queryKey: ['allProjectsForAnalytics', companyIdToFilter, effectiveProfile?.role],
@@ -111,129 +147,81 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
       
       const { data, error } = await query;
       if (error) throw error;
-      console.log('EmployeeCostPerformance: Fetched allProjects:', data); // DEBUG LOG
       return data || [];
     },
     enabled: isQueryEnabled,
   });
 
-  const { data: allWorkEntries = [], isLoading: isLoadingAllWorkEntries } = useQuery<WorkEntry[]>({
-    queryKey: ['allWorkEntriesForAnalytics', companyIdToFilter, year, month, effectiveProfile?.role, allEmployees.map(e => e.id)],
-    queryFn: async (): Promise<WorkEntry[]> => {
-      if (!effectiveProfile || allEmployees.length === 0) return [];
-      const startOfMonthFormatted = format(startOfMonth(selectedMonth), 'yyyy-MM-dd');
-      const endOfMonthFormatted = format(endOfMonth(selectedMonth), 'yyyy-MM-dd');
-      const employeeIdsInScope = allEmployees.map((e: Profile) => e.id);
+  const isLoading = isLoadingAllEmployees || isLoadingAllProjects || isLoadingSummaries;
 
-      if (employeeIdsInScope.length === 0) return [];
-
-      let query = supabase
-        .from('work_entries')
-        .select('id, user_id, project_id, hours, date, entry_type, paid_leave, description, created_at, updated_at, created_by_user_id, approved, entry_mode_at_creation, start_time, end_time, break_time')
-        .in('user_id', employeeIdsInScope)
-        .gte('date', startOfMonthFormatted)
-        .lte('date', endOfMonthFormatted);
-      
-      // If a specific project is selected, filter work entries by that project
-      if (selectedProjectId) {
-        query = query.eq('project_id', selectedProjectId);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      console.log('EmployeeCostPerformance: Fetched allWorkEntries:', data); // DEBUG LOG
-      return data || [];
-    },
-    enabled: isQueryEnabled && allEmployees.length > 0,
-  });
-
-  const { data: allMonthlyNorms = [], isLoading: isLoadingAllMonthlyNorms } = useQuery<MonthlyNorm[]>({
-    queryKey: ['allMonthlyNormsForAnalytics', companyIdToFilter, year, month, effectiveProfile?.role],
-    queryFn: async (): Promise<MonthlyNorm[]> => {
-      if (!effectiveProfile) return [];
-      let query = supabase
-        .from('monthly_norms')
-        .select('*')
-        .eq('year', year)
-        .eq('month', month);
-
-      if (effectiveProfile.role === 'admin') {
-        if (companyIdToFilter) {
-          query = query.eq('company_id', companyIdToFilter);
-        }
-      } else if (effectiveProfile.role === 'manager' && companyIdToFilter) {
-        query = query.eq('company_id', companyIdToFilter);
-      } else {
-        return [];
-      }
-      
-      const { data, error } = await query;
-      if (error) throw error;
-      console.log('EmployeeCostPerformance: Fetched allMonthlyNorms:', data); // DEBUG LOG
-      return data || [];
-    },
-    enabled: isQueryEnabled,
-  });
-
-  const { data: allEmployeeSalaries = [], isLoading: isLoadingAllEmployeeSalaries } = useQuery<EmployeeSalary[]>({
-    queryKey: ['allEmployeeSalariesForAnalytics', companyIdToFilter, effectiveProfile?.role, allEmployees.map(e => e.id)],
-    queryFn: async (): Promise<EmployeeSalary[]> => {
-      if (!effectiveProfile || allEmployees.length === 0) return [];
-      const employeeIdsInScope = allEmployees.map((e: Profile) => e.id);
-
-      if (employeeIdsInScope.length === 0) return [];
-
-      const { data, error } = await supabase
-        .from('employee_salaries')
-        .select('*')
-        .in('user_id', employeeIdsInScope);
-      if (error) throw error;
-      console.log('EmployeeCostPerformance: Fetched allEmployeeSalaries:', data); // DEBUG LOG
-      return data || [];
-    },
-    enabled: isQueryEnabled && allEmployees.length > 0,
-  });
-
-  const isLoading = isLoadingAllEmployees || isLoadingAllProjects || isLoadingAllWorkEntries || isLoadingAllMonthlyNorms || isLoadingAllEmployeeSalaries;
-
+  // Aggregate summaries for display
   const analyticsData = useMemo<EmployeeAnalyticsSummary[]>(() => {
-    if (isLoading || !allEmployees || !allWorkEntries || !allMonthlyNorms || !allEmployeeSalaries || !allProjects) return [];
+    if (isLoading || !employeeProjectMonthlySummaries) return [];
 
-    const filteredEmployeesForCalc = selectedEmployeeIdForAnalytics
-      ? allEmployees.filter((emp: Profile) => emp.id === selectedEmployeeIdForAnalytics)
-      : allEmployees;
+    const aggregatedDataMap = new Map<string, EmployeeAnalyticsSummary>();
 
-    console.log('EmployeeCostPerformance: Calling calculateEmployeeAnalytics with:'); // DEBUG LOG
-    console.log('  filteredEmployeesForCalc:', filteredEmployeesForCalc.map(e => e.first_name + ' ' + e.last_name));
-    console.log('  allWorkEntries count:', allWorkEntries.length);
-    console.log('  allMonthlyNorms count:', allMonthlyNorms.length);
-    console.log('  allEmployeeSalaries count:', allEmployeeSalaries.length);
-    console.log('  selectedMonth:', selectedMonth);
-    console.log('  selectedProjectId:', selectedProjectId);
-    console.log('  allProjects count:', allProjects.length);
+    employeeProjectMonthlySummaries.forEach(summary => {
+      const employeeId = summary.employee_id;
+      const employeeProfile = allEmployees.find(emp => emp.id === employeeId);
+      if (!employeeProfile) return; // Skip if profile not found
 
-    const result = calculateEmployeeAnalytics(
-      filteredEmployeesForCalc,
-      allWorkEntries as WorkEntry[],
-      allMonthlyNorms,
-      allEmployeeSalaries,
-      selectedMonth,
-      selectedProjectId,
-      allProjects as Project[]
-    );
-    console.log('EmployeeCostPerformance: Result of calculateEmployeeAnalytics:', result); // DEBUG LOG
-    return result;
-  }, [
-    isLoading,
-    allEmployees,
-    allWorkEntries,
-    allMonthlyNorms,
-    allEmployeeSalaries,
-    selectedMonth,
-    selectedEmployeeIdForAnalytics,
-    selectedProjectId,
-    allProjects,
-  ]);
+      if (!aggregatedDataMap.has(employeeId)) {
+        aggregatedDataMap.set(employeeId, {
+          employee: {
+            ...employeeProfile,
+            first_name: summary.profiles?.first_name || employeeProfile.first_name,
+            last_name: summary.profiles?.last_name || employeeProfile.last_name,
+            email: summary.profiles?.email || employeeProfile.email,
+            job_title: summary.profiles?.job_title || employeeProfile.job_title,
+          },
+          actualWorkedHours: 0,
+          totalBillableHours: 0,
+          normalHours: 0,
+          overtimeHours: 0,
+          leaveDays: 0, // Not directly in summary, will be 0 for now
+          leaveHours: 0, // Not directly in summary, will be 0 for now
+          absenceDays: 0, // Not directly in summary, will be 0 for now
+          totalCost: 0,
+          costPerHour: 0,
+          hasUnspecifiedRate: false,
+          projectsWorkedOn: [],
+        });
+      }
+
+      const currentAgg = aggregatedDataMap.get(employeeId)!;
+
+      currentAgg.actualWorkedHours += summary.total_hours;
+      currentAgg.totalBillableHours += summary.total_hours; // For project-specific, total_hours is billable
+      currentAgg.normalHours += summary.normal_hours;
+      currentAgg.overtimeHours += summary.overtime_hours;
+      currentAgg.totalCost += summary.total_cost;
+      if (summary.has_unspecified_rate) {
+        currentAgg.hasUnspecifiedRate = true;
+      }
+
+      if (summary.project_id && summary.projects?.name) {
+        currentAgg.projectsWorkedOn.push({ id: summary.project_id, name: summary.projects.name });
+      } else if (summary.project_id === null) {
+        // Handle non-project work, if needed. For now, we'll just aggregate hours/cost.
+        // If you want to show "Non-project work" as a project, you'd add it here.
+      }
+    });
+
+    // Finalize calculations (costPerHour) and filter out employees with no hours if a project is selected
+    const finalAnalyticsData: EmployeeAnalyticsSummary[] = [];
+    aggregatedDataMap.forEach(agg => {
+      agg.costPerHour = agg.totalBillableHours > 0 ? agg.totalCost / agg.totalBillableHours : 0;
+      
+      // If a project is selected, only include employees who actually worked on it
+      if (selectedProjectId && agg.actualWorkedHours === 0) {
+        return; // Skip this employee if they didn't work on the selected project
+      }
+      finalAnalyticsData.push(agg);
+    });
+
+    return finalAnalyticsData;
+  }, [isLoading, employeeProjectMonthlySummaries, allEmployees, selectedProjectId]);
+
 
   const chartDataMostExpensive = useMemo(() => {
     return [...analyticsData]
@@ -246,10 +234,10 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
 
   const chartDataHoursWorked = useMemo(() => {
     return [...analyticsData]
-      .sort((a, b) => b.totalBillableHours - a.totalBillableHours) // Use totalBillableHours
+      .sort((a, b) => b.totalBillableHours - a.totalBillableHours)
       .map(item => ({
         name: `${item.employee.first_name} ${item.employee.last_name}`,
-        hours: parseFloat(item.totalBillableHours.toFixed(1)), // Use totalBillableHours
+        hours: parseFloat(item.totalBillableHours.toFixed(1)),
       }));
   }, [analyticsData]);
 
@@ -258,7 +246,7 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
       name: `${item.employee.first_name} ${item.employee.last_name}`,
       normalHours: parseFloat(item.normalHours.toFixed(1)),
       overtimeHours: parseFloat(item.overtimeHours.toFixed(1)),
-      leaveHours: parseFloat(item.leaveHours.toFixed(1)),
+      leaveHours: parseFloat(item.leaveHours.toFixed(1)), // Will be 0 for now
     }));
   }, [analyticsData]);
 
@@ -547,9 +535,9 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
 
               {/* Bar Chart – Hours Worked per Employee */}
               <Card>
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"> {/* Added flex for button */}
+                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                   <CardTitle className="flex items-center"><Clock className="h-5 w-5 mr-2" /> Išdirbtos valandos darbuotojui</CardTitle>
-                  <Button variant="ghost" size="icon" onClick={() => setIsHoursWorkedChartFullScreenOpen(true)}> {/* NEW button */}
+                  <Button variant="ghost" size="icon" onClick={() => setIsHoursWorkedChartFullScreenOpen(true)}>
                     <Maximize className="h-4 w-4" />
                     <span className="sr-only">Visas ekranas</span>
                   </Button>
@@ -589,8 +577,8 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
                       <TableHeader>
                         <TableRow>
                           <TableHead>Darbuotojas</TableHead>
-                          <TableHead className="text-right">Faktinės valandos</TableHead> {/* NEW: Actual Hours */}
-                          <TableHead className="text-right">Bendrai valandų</TableHead> {/* UPDATED: Now total billable hours */}
+                          <TableHead className="text-right">Faktinės valandos</TableHead>
+                          <TableHead className="text-right">Bendrai valandų</TableHead>
                           <TableHead className="text-right">Bendra kaina (€)</TableHead>
                           <TableHead className="text-right">Kaina už valandą (€)</TableHead>
                           <TableHead className="text-right">Nenurodytas tarifas</TableHead>
@@ -601,8 +589,8 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
                         {analyticsData.sort((a, b) => a.costPerHour - b.costPerHour).map(item => (
                           <TableRow key={item.employee.id}>
                             <TableCell>{item.employee.first_name} {item.employee.last_name}</TableCell>
-                            <TableCell className="text-right">{item.actualWorkedHours.toFixed(1)}</TableCell> {/* NEW: Actual Hours */}
-                            <TableCell className="text-right">{item.totalBillableHours.toFixed(1)}</TableCell> {/* UPDATED: Total Billable Hours */}
+                            <TableCell className="text-right">{item.actualWorkedHours.toFixed(1)}</TableCell>
+                            <TableCell className="text-right">{item.totalBillableHours.toFixed(1)}</TableCell>
                             <TableCell className="text-right">{item.totalCost.toFixed(2)}</TableCell>
                             <TableCell className="text-right">{item.costPerHour.toFixed(2)}</TableCell>
                             <TableCell className="text-right">{item.hasUnspecifiedRate ? 'Taip' : 'Ne'}</TableCell>

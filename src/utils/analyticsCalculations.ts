@@ -1,49 +1,5 @@
-import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, isAfter } from 'date-fns'; // Removed format
-import { isPublicHoliday } from '@/lib/utils';
-
-// Pagalbinė funkcija darbo dienoms skaičiuoti
-const calculateWorkingDays = (date: Date): number => {
-  const days = eachDayOfInterval({
-    start: startOfMonth(date),
-    end: endOfMonth(date),
-  });
-  return days.filter(day => !isWeekend(day) && !isPublicHoliday(day)).length;
-};
-
-// Pagalbinė funkcija valandiniam tarifui gauti konkrečiai datai
-const getHourlyRateForDate = (
-  employeeId: string,
-  date: Date,
-  employeeSalaries: EmployeeSalary[]
-): number | null => {
-  const relevantSalaries = employeeSalaries
-    .filter(s => s.user_id === employeeId && parseISO(s.effective_date) <= date)
-    .sort((a, b) => {
-      const dateComparison = parseISO(b.effective_date).getTime() - parseISO(a.effective_date).getTime();
-      if (dateComparison !== 0) return dateComparison;
-      return parseISO(b.updated_at).getTime() - parseISO(a.updated_at).getTime();
-    });
-
-  if (relevantSalaries.length > 0) {
-    return relevantSalaries[0].hourly_rate;
-  }
-
-  // Jei nerandama tikslaus tarifo iki nurodytos datos, paimame naujausią tarifą
-  const allEmployeeSalaries = employeeSalaries
-    .filter(s => s.user_id === employeeId)
-    .sort((a, b) => {
-      const dateComparison = parseISO(b.effective_date).getTime() - parseISO(a.effective_date).getTime();
-      if (dateComparison !== 0) return dateComparison;
-      return parseISO(b.updated_at).getTime() - parseISO(a.updated_at).getTime();
-    });
-
-  if (allEmployeeSalaries.length > 0) {
-    return allEmployeeSalaries[0].hourly_rate;
-  }
-
-  return null;
-};
+import { Profile, Project, EmployeeProjectMonthlySummary } from '@/types/supabase'; // Updated import
+// Removed unused date-fns imports and helper functions as calculations are now in DB
 
 export interface EmployeeAnalyticsSummary {
   employee: Profile;
@@ -62,235 +18,72 @@ export interface EmployeeAnalyticsSummary {
 
 export const calculateEmployeeAnalytics = (
   employees: Profile[],
-  allWorkEntries: WorkEntry[],
-  monthlyNorms: MonthlyNorm[],
-  employeeSalaries: EmployeeSalary[],
-  selectedMonth: Date,
-  selectedProjectId: string | null,
-  allProjects: Project[]
+  employeeProjectMonthlySummaries: EmployeeProjectMonthlySummary[], // Now receives pre-aggregated data
+  allProjects: Project[] // Still needed for project names if not joined
 ): EmployeeAnalyticsSummary[] => {
   const analyticsData: EmployeeAnalyticsSummary[] = [];
-  const year = selectedMonth.getFullYear();
-  const month = selectedMonth.getMonth() + 1; // Mėnesiai nuo 1 iki 12
-  const monthStart = startOfMonth(selectedMonth);
-  const monthEnd = endOfMonth(selectedMonth);
+  const aggregatedDataMap = new Map<string, EmployeeAnalyticsSummary>();
 
-  console.log('calculateEmployeeAnalytics: Starting calculation for month:', selectedMonth.toISOString().substring(0, 7)); // DEBUG LOG
-  console.log('calculateEmployeeAnalytics: Total employees passed:', employees.length); // DEBUG LOG
-  console.log('calculateEmployeeAnalytics: Total work entries passed:', allWorkEntries.length); // DEBUG LOG
-  console.log('calculateEmployeeAnalytics: Selected Project ID:', selectedProjectId); // DEBUG LOG
+  employeeProjectMonthlySummaries.forEach(summary => {
+    const employeeId = summary.employee_id;
+    const employeeProfile = employees.find(emp => emp.id === employeeId);
+    if (!employeeProfile) return; // Skip if profile not found in the current filtered list
 
-  employees.forEach(employee => {
-    console.log(`calculateEmployeeAnalytics: Processing employee: ${employee.first_name} ${employee.last_name} (ID: ${employee.id})`); // DEBUG LOG
-
-    // The termination_date filter is now applied in EmployeeAnalytics.tsx, so it's less critical here,
-    // but keeping it for robustness if this function is called directly.
-    if (employee.termination_date) {
-      const terminationDate = parseISO(employee.termination_date);
-      if (isAfter(monthStart, terminationDate)) {
-        console.log(`  Skipping employee ${employee.first_name} ${employee.last_name}: Selected month (${monthStart.toISOString().substring(0, 10)}) is after termination date (${terminationDate.toISOString().substring(0, 10)}).`);
-        return;
-      }
-    }
-
-    const employeeAllMonthlyEntries = allWorkEntries.filter(entry =>
-      entry.user_id === employee.id &&
-      parseISO(entry.date) >= monthStart &&
-      parseISO(entry.date) <= monthEnd
-    );
-
-    console.log(`  Found ${employeeAllMonthlyEntries.length} entries for this employee in the selected month.`); // DEBUG LOG
-    if (employeeAllMonthlyEntries.length > 0) {
-      console.log('  Detailed employee entries for month:');
-      employeeAllMonthlyEntries.forEach(entry => {
-        console.log(`    Entry ID: ${entry.id}, Date: ${entry.date}, Type: ${entry.entry_type}, Hours: ${entry.hours}, Project ID: ${entry.project_id}, Description: ${entry.description}`);
+    if (!aggregatedDataMap.has(employeeId)) {
+      aggregatedDataMap.set(employeeId, {
+        employee: {
+          ...employeeProfile,
+          first_name: summary.profiles?.first_name || employeeProfile.first_name,
+          last_name: summary.profiles?.last_name || employeeProfile.last_name,
+          email: summary.profiles?.email || employeeProfile.email,
+          job_title: summary.profiles?.job_title || employeeProfile.job_title,
+        },
+        actualWorkedHours: 0,
+        totalBillableHours: 0,
+        normalHours: 0,
+        overtimeHours: 0,
+        leaveDays: 0, // Not directly in summary, will be 0 for now
+        leaveHours: 0, // Not directly in summary, will be 0 for now
+        absenceDays: 0, // Not directly in summary, will be 0 for now
+        totalCost: 0,
+        costPerHour: 0,
+        hasUnspecifiedRate: false,
+        projectsWorkedOn: [],
       });
     }
 
-    // --- Apskaičiuojame darbuotojo bendras mėnesio valandas ir išlaidas (visuose projektuose) ---
-    let actualWorkedHoursOnlyForMonth = 0; // Tik 'hours' įrašai
-    let totalPaidLeaveHoursForMonth = 0;
-    let totalAbsenceWorkingDaysForMonth = 0;
-    let hasUnspecifiedRateForMonth = false;
-    let employeeTotalLaborCostForMonth = 0;
+    const currentAgg = aggregatedDataMap.get(employeeId)!;
 
-    const monthlyNormEntry = monthlyNorms.find(
-      norm => norm.company_id === employee.company_id && norm.year === year && norm.month === month
-    );
-    const baseMonthlyNormHours = monthlyNormEntry?.hours_norm || (calculateWorkingDays(selectedMonth) * 8);
-
-    const representativeHourlyRate = getHourlyRateForDate(employee.id, monthEnd, employeeSalaries);
-    if (representativeHourlyRate === null || representativeHourlyRate === 0) {
-      hasUnspecifiedRateForMonth = true;
-      console.log(`  Employee ${employee.first_name} ${employee.last_name} has unspecified or zero hourly rate.`);
-    } else {
-      console.log(`  Employee ${employee.first_name} ${employee.last_name} representative hourly rate: ${representativeHourlyRate}`);
+    currentAgg.actualWorkedHours += summary.total_hours;
+    currentAgg.totalBillableHours += summary.total_hours; // For project-specific, total_hours is billable
+    currentAgg.normalHours += summary.normal_hours;
+    currentAgg.overtimeHours += summary.overtime_hours;
+    currentAgg.totalCost += summary.total_cost;
+    if (summary.has_unspecified_rate) {
+      currentAgg.hasUnspecifiedRate = true;
     }
 
-    employeeAllMonthlyEntries.forEach(entry => {
-      const entryDate = parseISO(entry.date);
-      const isWorkingDay = !isWeekend(entryDate) && !isPublicHoliday(entryDate);
-
-      if (entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
-        actualWorkedHoursOnlyForMonth += entry.hours;
-        console.log(`    [HOURS CALC] Adding ${entry.hours} hours from entry on ${entry.date}. Current actualWorkedHoursOnlyForMonth: ${actualWorkedHoursOnlyForMonth}`);
-      } else {
-        console.log(`    [HOURS CALC] Skipping entry on ${entry.date} (Type: ${entry.entry_type}, Hours: ${entry.hours}).`);
+    if (summary.project_id && summary.projects?.name) {
+      // Add project to projectsWorkedOn only if it's not already there
+      if (!currentAgg.projectsWorkedOn.some(p => p.id === summary.project_id)) {
+        currentAgg.projectsWorkedOn.push({ id: summary.project_id, name: summary.projects.name });
       }
-      
-      if (entry.entry_type === 'leave' && entry.paid_leave) {
-        totalPaidLeaveHoursForMonth += 8; // Darome prielaidą, kad 8 valandos per apmokamų atostogų dieną
-        if (isWorkingDay) {
-          totalAbsenceWorkingDaysForMonth++;
-        }
-        console.log(`    [LEAVE CALC] Adding 8 paid leave hours from entry on ${entry.date}. Current totalPaidLeaveHoursForMonth: ${totalPaidLeaveHoursForMonth}`);
-      } else if (entry.entry_type === 'absence' || entry.entry_type === 'no_show') {
-        if (isWorkingDay) {
-          totalAbsenceWorkingDaysForMonth++;
-        }
-        console.log(`    [ABSENCE CALC] Adding 1 absence/no_show day from entry on ${entry.date}. Current totalAbsenceWorkingDaysForMonth: ${totalAbsenceWorkingDaysForMonth}`);
+    } else if (summary.project_id === null) {
+      // Handle non-project work, if needed. For now, we'll just aggregate hours/cost.
+      // If you want to show "Non-project work" as a project, you'd add it here.
+      const nonProjectName = "Nepriskirti darbai";
+      const nonProjectId = "no-project-work";
+      if (!currentAgg.projectsWorkedOn.some(p => p.id === nonProjectId)) {
+        currentAgg.projectsWorkedOn.push({ id: nonProjectId, name: nonProjectName });
       }
-    });
-
-    console.log(`  Final actualWorkedHoursOnlyForMonth for employee: ${actualWorkedHoursOnlyForMonth}`);
-    console.log(`  Final totalPaidLeaveHoursForMonth for employee: ${totalPaidLeaveHoursForMonth}`);
-    console.log(`  Final totalAbsenceWorkingDaysForMonth for employee: ${totalAbsenceWorkingDaysForMonth}`);
-
-
-    const adjustedMonthlyNorm = Math.max(0, baseMonthlyNormHours - (totalAbsenceWorkingDaysForMonth * 8));
-    const employeeTotalBillableHoursForMonth = actualWorkedHoursOnlyForMonth + totalPaidLeaveHoursForMonth;
-
-    const employeeNormalHoursForMonth = Math.min(employeeTotalBillableHoursForMonth, adjustedMonthlyNorm);
-    const employeeOvertimeHoursForMonth = Math.max(0, employeeTotalBillableHoursForMonth - adjustedMonthlyNorm);
-
-    console.log(`  Adjusted Monthly Norm: ${adjustedMonthlyNorm}`);
-    console.log(`  Employee Total Billable Hours for Month: ${employeeTotalBillableHoursForMonth}`);
-    console.log(`  Employee Normal Hours for Month: ${employeeNormalHoursForMonth}`);
-    console.log(`  Employee Overtime Hours for Month: ${employeeOvertimeHoursForMonth}`);
-
-
-    if (!hasUnspecifiedRateForMonth && representativeHourlyRate !== null) {
-      employeeTotalLaborCostForMonth =
-        (employeeNormalHoursForMonth * representativeHourlyRate) +
-        (employeeOvertimeHoursForMonth * representativeHourlyRate * 1.5); // 1.5x už viršvalandžius
-      console.log(`  Calculated employeeTotalLaborCostForMonth: ${employeeTotalLaborCostForMonth}`);
-    } else {
-      employeeTotalLaborCostForMonth = 0;
-      console.log(`  EmployeeTotalLaborCostForMonth is 0 due to unspecified rate.`);
     }
-
-    // --- Nustatome analitikos suvestinės vertes pagal selectedProjectId ---
-    let summaryActualWorkedHours = 0;
-    let summaryTotalBillableHours = 0;
-    let summaryNormalHours = 0;
-    let summaryOvertimeHours = 0;
-    let summaryLeaveDays = 0;
-    let summaryLeaveHours = 0;
-    let summaryAbsenceDays = 0;
-    let summaryTotalCost = 0;
-    let summaryHasUnspecifiedRate = hasUnspecifiedRateForMonth;
-    const projectsWorkedOnMap = new Map<string, { id: string; name: string }>();
-
-    if (selectedProjectId) {
-      console.log(`  [SUMMARY CALC] Selected Project ID is ${selectedProjectId}. Filtering hours for this project.`);
-      // Jei pasirinktas konkretus projektas, valandos ir išlaidos priskiriamos tiesiogiai tam projektui
-      const projectSpecificEntries = employeeAllMonthlyEntries.filter(entry =>
-        entry.project_id === selectedProjectId && entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0
-      );
-
-      summaryActualWorkedHours = projectSpecificEntries.reduce((sum, entry) => sum + entry.hours!, 0);
-      summaryTotalBillableHours = summaryActualWorkedHours; // Paid leave not attributed to specific project
-      summaryNormalHours = summaryActualWorkedHours; // All hours on project are considered 'normal project hours'
-      summaryOvertimeHours = 0; // Project-specific overtime not calculated here
-      summaryLeaveDays = 0; // Leave/absence not project-specific
-      summaryLeaveHours = 0;
-      summaryAbsenceDays = 0;
-
-      if (summaryActualWorkedHours > 0) {
-        summaryTotalCost = projectSpecificEntries.reduce((sum, entry) => {
-          const hourlyRate = getHourlyRateForDate(employee.id, parseISO(entry.date), employeeSalaries);
-          if (hourlyRate === null) {
-            summaryHasUnspecifiedRate = true;
-            return sum;
-          }
-          return sum + (entry.hours! * hourlyRate);
-        }, 0);
-      } else {
-        summaryTotalCost = 0;
-      }
-
-      // If no hours on the selected project, skip this employee for project-specific view
-      if (summaryActualWorkedHours === 0) {
-        console.log(`    Employee ${employee.first_name} ${employee.last_name} has no actual worked hours on project ${selectedProjectId}. Skipping.`);
-        return;
-      }
-
-      const project = allProjects.find(p => p.id === selectedProjectId);
-      if (project) {
-        projectsWorkedOnMap.set(project.id, { id: project.id, name: project.name });
-      }
-
-    } else {
-      console.log('  [SUMMARY CALC] No specific project selected. Using overall monthly values.'); // DEBUG LOG
-      // Jei nepasirinktas konkretus projektas, naudojamos darbuotojo bendros mėnesio vertės
-      summaryActualWorkedHours = actualWorkedHoursOnlyForMonth;
-      summaryTotalBillableHours = employeeTotalBillableHoursForMonth;
-      summaryNormalHours = employeeNormalHoursForMonth;
-      summaryOvertimeHours = employeeOvertimeHoursForMonth;
-      summaryLeaveDays = employeeAllMonthlyEntries.filter(entry => entry.entry_type === 'leave').length;
-      summaryLeaveHours = summaryLeaveDays * 8;
-      summaryAbsenceDays = employeeAllMonthlyEntries.filter(entry => entry.entry_type === 'absence').length;
-      summaryTotalCost = employeeTotalLaborCostForMonth;
-      console.log(`    Summary Actual Worked Hours (Overall): ${summaryActualWorkedHours}`);
-      console.log(`    Summary Total Billable Hours (Overall): ${summaryTotalBillableHours}`);
-      console.log(`    Summary Total Cost (Overall): ${summaryTotalCost}`);
-
-
-      employeeAllMonthlyEntries.forEach(entry => {
-        if (entry.project_id && entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
-          const project = allProjects.find(p => p.id === entry.project_id);
-          if (project && !projectsWorkedOnMap.has(project.id)) {
-            projectsWorkedOnMap.set(project.id, { id: project.id, name: project.name });
-          }
-        } else if (entry.project_id === null && entry.description && entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
-          // Handle entries with no project_id but a description
-          const pseudoProjectId = `no-project-${entry.description}`;
-          if (!projectsWorkedOnMap.has(pseudoProjectId)) {
-            projectsWorkedOnMap.set(pseudoProjectId, { id: pseudoProjectId, name: entry.description });
-          }
-        }
-      });
-    }
-
-    // Visada įtraukiame darbuotoją į analitikos duomenis, net jei nėra veiklos.
-    // Valandos ir kaštai bus 0, jei nebuvo atitinkamų įrašų.
-    const costPerHour = summaryTotalBillableHours > 0 ? summaryTotalCost / summaryTotalBillableHours : 0;
-
-    analyticsData.push({
-      employee,
-      actualWorkedHours: summaryActualWorkedHours,
-      totalBillableHours: summaryTotalBillableHours,
-      normalHours: summaryNormalHours,
-      overtimeHours: summaryOvertimeHours,
-      leaveDays: summaryLeaveDays,
-      leaveHours: summaryLeaveHours,
-      absenceDays: summaryAbsenceDays,
-      totalCost: summaryTotalCost,
-      costPerHour,
-      hasUnspecifiedRate: summaryHasUnspecifiedRate,
-      projectsWorkedOn: Array.from(projectsWorkedOnMap.values()),
-    });
-    console.log(`  Employee ${employee.first_name} ${employee.last_name} ADDED to analyticsData. Summary:`, {
-      actualWorkedHours: summaryActualWorkedHours,
-      totalBillableHours: summaryTotalBillableHours,
-      normalHours: summaryNormalHours,
-      overtimeHours: summaryOvertimeHours,
-      leaveDays: summaryLeaveDays,
-      absenceDays: summaryAbsenceDays,
-      totalCost: summaryTotalCost,
-    }); // DEBUG LOG
   });
 
-  console.log('calculateEmployeeAnalytics: Finished calculation. Final analyticsData count:', analyticsData.length); // DEBUG LOG
+  // Finalize calculations (costPerHour)
+  aggregatedDataMap.forEach(agg => {
+    agg.costPerHour = agg.totalBillableHours > 0 ? agg.totalCost / agg.totalBillableHours : 0;
+    analyticsData.push(agg);
+  });
+
   return analyticsData;
 };

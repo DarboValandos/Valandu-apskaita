@@ -82,8 +82,10 @@ export const calculateEmployeeAnalytics = (
       parseISO(entry.date) <= monthEnd
     );
 
-    // Jei nėra įrašų darbuotojui per mėnesį, praleidžiame
-    if (employeeAllMonthlyEntries.length === 0) {
+    // If no entries for the employee in the month, skip them for now.
+    // They will only appear if they have billable hours, leave, or absence.
+    // This ensures we only show employees relevant to the selected month/project.
+    if (employeeAllMonthlyEntries.length === 0 && !selectedProjectId) {
       return;
     }
 
@@ -154,9 +156,9 @@ export const calculateEmployeeAnalytics = (
         .filter(entry => entry.project_id === selectedProjectId && entry.entry_type === 'hours' && entry.hours !== null)
         .reduce((sum, entry) => sum + entry.hours!, 0);
 
-      const paidLeaveHoursOnSelectedProject = employeeAllMonthlyEntries
-        .filter(entry => entry.project_id === selectedProjectId && entry.entry_type === 'leave' && entry.paid_leave)
-        .length * 8; // Darome prielaidą, kad 8 valandos per apmokamų atostogų dieną
+      // Paid leave is not directly tied to a project, so it's not included in project-specific billable hours
+      // unless we have a mechanism to attribute it. For now, it's 0 for project-specific view.
+      const paidLeaveHoursOnSelectedProject = 0; 
 
       const totalProjectSpecificBillableHours = hoursOnSelectedProjectInMonth + paidLeaveHoursOnSelectedProject;
 
@@ -202,6 +204,12 @@ export const calculateEmployeeAnalytics = (
           const project = allProjects.find(p => p.id === entry.project_id);
           if (project && !projectsWorkedOnMap.has(project.id)) {
             projectsWorkedOnMap.set(project.id, { id: project.id, name: project.name });
+          }
+        } else if (entry.project_id === null && entry.description && entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0) {
+          // Handle entries with no project_id but a description
+          const pseudoProjectId = `no-project-${entry.description}`;
+          if (!projectsWorkedOnMap.has(pseudoProjectId)) {
+            projectsWorkedOnMap.set(pseudoProjectId, { id: pseudoProjectId, name: entry.description });
           }
         }
       });

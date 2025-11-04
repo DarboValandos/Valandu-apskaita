@@ -122,12 +122,19 @@ const EmployeeCostPerformance: React.FC<EmployeeCostPerformanceProps> = ({
 
       if (employeeIdsInScope.length === 0) return [];
 
-      const { data, error } = await supabase
+      let query = supabase
         .from('work_entries')
         .select('id, user_id, project_id, hours, date, entry_type, paid_leave, description, created_at, updated_at, created_by_user_id, approved, entry_mode_at_creation, start_time, end_time, break_time')
         .in('user_id', employeeIdsInScope)
         .gte('date', startOfMonthFormatted)
         .lte('date', endOfMonthFormatted);
+      
+      // If a specific project is selected, filter work entries by that project
+      if (selectedProjectId) {
+        query = query.eq('project_id', selectedProjectId);
+      }
+
+      const { data, error } = await query;
       if (error) throw error;
       return data || [];
     },

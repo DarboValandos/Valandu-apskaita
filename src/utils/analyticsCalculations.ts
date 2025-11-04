@@ -18,7 +18,7 @@ export interface EmployeeAnalyticsSummary {
 
 export const calculateEmployeeAnalytics = (
   employees: Profile[],
-  employeeProjectMonthlySummaries: EmployeeProjectMonthlyMonthlySummary[], // Now receives pre-aggregated data
+  employeeProjectMonthlySummaries: EmployeeProjectMonthlySummary[], // Now receives pre-aggregated data
 ): EmployeeAnalyticsSummary[] => {
   const analyticsData: EmployeeAnalyticsSummary[] = [];
   const aggregatedDataMap = new Map<string, EmployeeAnalyticsSummary>();

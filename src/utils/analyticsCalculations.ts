@@ -1,5 +1,5 @@
 import { Profile, WorkEntry, MonthlyNorm, EmployeeSalary, Project } from '@/types/supabase';
-import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, format, isAfter } from 'date-fns';
+import { parseISO, startOfMonth, endOfMonth, eachDayOfInterval, isWeekend, isAfter } from 'date-fns'; // Removed format
 import { isPublicHoliday } from '@/lib/utils';
 
 // Pagalbinė funkcija darbo dienoms skaičiuoti
@@ -75,7 +75,7 @@ export const calculateEmployeeAnalytics = (
   const monthStart = startOfMonth(selectedMonth);
   const monthEnd = endOfMonth(selectedMonth);
 
-  console.log('calculateEmployeeAnalytics: Starting calculation for month:', format(selectedMonth, 'yyyy-MM')); // DEBUG LOG
+  console.log('calculateEmployeeAnalytics: Starting calculation for month:', selectedMonth.toISOString().substring(0, 7)); // DEBUG LOG
   console.log('calculateEmployeeAnalytics: Total employees passed:', employees.length); // DEBUG LOG
   console.log('calculateEmployeeAnalytics: Total work entries passed:', allWorkEntries.length); // DEBUG LOG
   console.log('calculateEmployeeAnalytics: Selected Project ID:', selectedProjectId); // DEBUG LOG
@@ -88,7 +88,7 @@ export const calculateEmployeeAnalytics = (
     if (employee.termination_date) {
       const terminationDate = parseISO(employee.termination_date);
       if (isAfter(monthStart, terminationDate)) {
-        console.log(`  Skipping employee ${employee.first_name} ${employee.last_name}: Selected month (${format(monthStart, 'yyyy-MM-dd')}) is after termination date (${format(terminationDate, 'yyyy-MM-dd')}).`);
+        console.log(`  Skipping employee ${employee.first_name} ${employee.last_name}: Selected month (${monthStart.toISOString().substring(0, 10)}) is after termination date (${terminationDate.toISOString().substring(0, 10)}).`);
         return;
       }
     }
@@ -193,46 +193,41 @@ export const calculateEmployeeAnalytics = (
 
     if (selectedProjectId) {
       console.log(`  [SUMMARY CALC] Selected Project ID is ${selectedProjectId}. Filtering hours for this project.`);
-      // Jei pasirinktas konkretus projektas, valandos ir išlaidos priskiriamos proporcingai
-      const hoursOnSelectedProjectInMonth = employeeAllMonthlyEntries
-        .filter(entry => entry.project_id === selectedProjectId && entry.entry_type === 'hours' && entry.hours !== null)
-        .reduce((sum, entry) => sum + entry.hours!, 0);
+      // Jei pasirinktas konkretus projektas, valandos ir išlaidos priskiriamos tiesiogiai tam projektui
+      const projectSpecificEntries = employeeAllMonthlyEntries.filter(entry =>
+        entry.project_id === selectedProjectId && entry.entry_type === 'hours' && entry.hours !== null && entry.hours > 0
+      );
 
-      // Paid leave is not directly tied to a project, so it's not included in project-specific billable hours
-      // unless we have a mechanism to attribute it. For now, it's 0 for project-specific view.
-      const paidLeaveHoursOnSelectedProject = 0; 
-
-      const totalProjectSpecificBillableHours = hoursOnSelectedProjectInMonth + paidLeaveHoursOnSelectedProject;
-
-      if (employeeTotalBillableHoursForMonth > 0) {
-        const proportion = totalProjectSpecificBillableHours / employeeTotalBillableHoursForMonth;
-        summaryActualWorkedHours = hoursOnSelectedProjectInMonth;
-        summaryTotalBillableHours = totalProjectSpecificBillableHours;
-        summaryNormalHours = employeeNormalHoursForMonth * proportion;
-        summaryOvertimeHours = employeeOvertimeHoursForMonth * proportion;
-        summaryTotalCost = employeeTotalLaborCostForMonth * proportion;
-        console.log(`    Proportion for project: ${proportion}`);
-        console.log(`    Summary Actual Worked Hours (Project): ${summaryActualWorkedHours}`);
-        console.log(`    Summary Total Billable Hours (Project): ${summaryTotalBillableHours}`);
-        console.log(`    Summary Total Cost (Project): ${summaryTotalCost}`);
-      } else {
-        summaryActualWorkedHours = 0;
-        summaryTotalBillableHours = 0;
-        summaryNormalHours = 0;
-        summaryOvertimeHours = 0;
-        summaryTotalCost = 0;
-        console.log(`    No billable hours for employee in month, project summary is 0.`);
-      }
-      // Atostogos/ligos nėra susijusios su konkrečiu projektu, todėl jos yra 0, kai filtruojama pagal projektą
-      summaryLeaveDays = 0;
+      summaryActualWorkedHours = projectSpecificEntries.reduce((sum, entry) => sum + entry.hours!, 0);
+      summaryTotalBillableHours = summaryActualWorkedHours; // Paid leave not attributed to specific project
+      summaryNormalHours = summaryActualWorkedHours; // All hours on project are considered 'normal project hours'
+      summaryOvertimeHours = 0; // Project-specific overtime not calculated here
+      summaryLeaveDays = 0; // Leave/absence not project-specific
       summaryLeaveHours = 0;
       summaryAbsenceDays = 0;
 
-      if (totalProjectSpecificBillableHours > 0) {
-        const project = allProjects.find(p => p.id === selectedProjectId);
-        if (project) {
-          projectsWorkedOnMap.set(project.id, { id: project.id, name: project.name });
-        }
+      if (summaryActualWorkedHours > 0) {
+        summaryTotalCost = projectSpecificEntries.reduce((sum, entry) => {
+          const hourlyRate = getHourlyRateForDate(employee.id, parseISO(entry.date), employeeSalaries);
+          if (hourlyRate === null) {
+            summaryHasUnspecifiedRate = true;
+            return sum;
+          }
+          return sum + (entry.hours! * hourlyRate);
+        }, 0);
+      } else {
+        summaryTotalCost = 0;
+      }
+
+      // If no hours on the selected project, skip this employee for project-specific view
+      if (summaryActualWorkedHours === 0) {
+        console.log(`    Employee ${employee.first_name} ${employee.last_name} has no actual worked hours on project ${selectedProjectId}. Skipping.`);
+        return;
+      }
+
+      const project = allProjects.find(p => p.id === selectedProjectId);
+      if (project) {
+        projectsWorkedOnMap.set(project.id, { id: project.id, name: project.name });
       }
 
     } else {

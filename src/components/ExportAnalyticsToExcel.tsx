@@ -34,7 +34,8 @@ const ExportAnalyticsToExcel: React.FC<ExportAnalyticsToExcelProps> = ({ data, s
       'Pavardė',
       'El. paštas',
       'Pareigos',
-      'Bendrai valandų',
+      'Faktinės valandos', // NEW: Actual Worked Hours
+      'Bendrai valandų (su apmok. atost.)', // UPDATED: Total Billable Hours
       'Normalios valandos',
       'Viršvalandžiai',
       'Atostogų dienos',
@@ -53,7 +54,8 @@ const ExportAnalyticsToExcel: React.FC<ExportAnalyticsToExcelProps> = ({ data, s
         item.employee.last_name || '',
         item.employee.email || '',
         item.employee.job_title || '-',
-        item.totalHoursWorked.toFixed(1),
+        item.actualWorkedHours.toFixed(1), // NEW: Actual Worked Hours
+        item.totalBillableHours.toFixed(1), // UPDATED: Total Billable Hours
         item.normalHours.toFixed(1),
         item.overtimeHours.toFixed(1),
         item.leaveDays,
